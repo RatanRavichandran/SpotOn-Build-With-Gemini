@@ -22,7 +22,7 @@ Before recording, check the three items marked CHECK. They are the parts I could
 
 - **CHECK 1, Talk-as-rep with real hardware.** Not yet tested on a real mic. Do one dry run in an incognito window first. If the mic is blocked, the page shows a retry message.
 - **CHECK 2, Ask mode with earphones.** The plan wants real earphones on camera. Wear them, keep the customer clip on a second device or speaker away from the mic, and mute any separate meeting mic.
-- **CHECK 3, rate limit.** You get 3 calls per hour per IP. A dry run plus the real take can use all three. Record the talk-as-rep part and the replay part in the order above, and wait if you hit the limit (the page tells you how many minutes).
+- **CHECK 3, rate limit.** You get 20 calls per hour per IP (the limit is per server instance, so it is approximate), which a dry run plus a few takes will not reach. Record the talk-as-rep part and the replay part in the order above. If you do hit it, the page tells you how many minutes to wait.
 - Do not say "real-time translation" or "telephony". It does neither. Do not say "under 3 seconds": typical is 3 seconds, the slow 10% is about 4.4.
 - If you shorten it, cut in this order: live-call tab capture (already not in this script), then the busy and very-busy columns (keep one line saying the noisy numbers are lower).
 - Say once, on screen or spoken, that all store data and calls are invented.

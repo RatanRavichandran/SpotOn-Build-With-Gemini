@@ -17,7 +17,7 @@ A wrong quote costs real money. If a rep quotes the Nova X 5G at 39,999 rupees a
 2. Or pick **Talk as the rep**, allow the microphone, and read the lines shown (or say anything). Hold the button or Space to ask a private question.
 3. Afterwards open **Ask about all calls** (questions to the call analyst) and **Results** (measured numbers).
 
-Each visitor gets 3 calls per hour, and at most 5 calls run at once. If a limit is hit, the page says so and points to the recorded demo video.
+Each visitor gets 20 calls per hour on the live deployment, and at most 8 calls run at once. If a limit is hit, the page says so and points to the recorded demo video.
 
 ## What runs where
 
@@ -93,13 +93,13 @@ Test calls and noise are rendered with Gemini TTS: `python scripts/tts_calls.py 
 
 ## Abuse limits
 
-- Per visitor: 3 calls per hour (`CALLS_PER_IP_HOUR`), shared by all modes. At most 5 calls at once (`MAX_CONCURRENT`), 5 minutes per call, and CORS and WebSocket origin restricted to the web app. `deploy/bootstrap.sh` tries to create a $60 budget alert; it skips that step if no billing account is found, so check with `gcloud billing budgets list`.
+- Per visitor: 20 calls per hour on the live deployment (`CALLS_PER_IP_HOUR`, code default 3), shared by all modes. At most 8 calls at once on the live deployment (`MAX_CONCURRENT`, code default 5), 5 minutes per call, and CORS and WebSocket origin restricted to the web app. `deploy/bootstrap.sh` tries to create a $60 budget alert; it skips that step if no billing account is found, so check with `gcloud billing budgets list`.
 - Limits live in memory per Cloud Run instance, and the service may run up to 3 instances, so the real ceilings are approximate. Slots free when the WebSocket closes, not after the after-call summary.
 - The visitor is identified by the X-Forwarded-For entry that Cloud Run appends (the last one), not the first, because the first can be forged (`TRUSTED_PROXY_HOPS` if a load balancer is added).
 - Judge link: if the backend has a `JUDGE_TOKEN` secret (`JUDGE_TOKEN_SECRET` in `deploy/cloudrun.sh`), opening the web app as `/?judge=<token>` lifts the per-visitor rate limit for that browser tab. The page keeps the token in `sessionStorage`, removes it from the address bar and sends it only in the call's start message. It does not lift the concurrent-call limit, and it does not mark calls as test calls or change what is logged. With no `JUDGE_TOKEN` set, the feature is off.
 - When a limit refuses a call, the page says why (with the wait in minutes) and shows a button to the recorded demo video if `VITE_DEMO_VIDEO_URL` is set at build time.
 - The test harness has its own secret (`SPOT_ON_TEST_TOKEN`) that also skips the per-visitor limit and marks calls as `test`; it still counts against the concurrent limit.
-- Other knobs for `deploy/cloudrun.sh`: `MIN_INSTANCES` (default 1), `CALLS_PER_IP_HOUR`, `MAX_CONCURRENT`.
+- Other knobs for `deploy/cloudrun.sh`: `MIN_INSTANCES` (default 1; live deployment uses 2), `CALLS_PER_IP_HOUR`, `MAX_CONCURRENT`.
 
 ## What is real and what is not
 

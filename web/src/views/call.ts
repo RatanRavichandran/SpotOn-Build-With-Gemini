@@ -19,7 +19,7 @@ const END_MESSAGES: Record<string, string> = {
   disconnect: "The connection to the call was lost.",
   live_failed: "The speech service could not be reached, so the call had to stop.",
   busy: "Spot On is busy right now (call limit reached).",
-  rate_limited: "You have used the 3 calls per hour that each visitor gets.",
+  rate_limited: "You have used the hourly call allowance that each visitor gets.",
   error: "Something went wrong on the server and the call stopped.",
   cancelled: "The call stopped.",
 };

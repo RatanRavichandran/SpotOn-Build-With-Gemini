@@ -157,3 +157,29 @@ def test_source_dumped_with_from_alias(decider):
     note = decider.on_result(c, 0.0)[0]["note"]
     assert "from" in note["check"]["sources"][0]
     assert "from_" not in note["check"]["sources"][0]
+
+
+def test_repeat_after_fix_creates_new_note(decider, clock):
+    first = decider.on_result(chk(), 0.0)[0]["note"]
+    clock.t = 5.0
+    decider.on_result(chk(result="CORRECT", right_fact=None), 5.0)
+    clock.t = 10.0
+    events = decider.on_result(chk(), 10.0)
+    assert [e["type"] for e in events] == ["note"]
+    assert events[0]["note"]["color"] == "red"
+    assert events[0]["note"]["seq"] == first["seq"] + 1
+    assert [r["action"] for r in decider.log_rows] == ["note", "fixed", "note"]
+
+
+def test_list_valued_detail_does_not_break_dedupe(decider, clock):
+    d = {"product_id": ["a", "b"]}
+    assert len(decider.on_result(chk(details=d), 0.0)) == 1
+    clock.t = 10.0
+    assert decider.on_result(chk(details=d), 10.0) == []
+    assert decider.log_rows[-1]["action"] == "deduped"
+
+
+def test_latency_rounds_not_truncates(decider, clock):
+    clock.t = 0.29
+    note = decider.on_result(chk(), 0.0)[0]["note"]
+    assert note["latency_ms"] == 290

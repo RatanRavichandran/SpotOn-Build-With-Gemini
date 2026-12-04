@@ -6,6 +6,14 @@ from backend.models import CheckResult, Note
 NOTHING_BACKS = "Nothing in the store data backs this up"
 
 
+def _hashable(v):
+    if isinstance(v, (list, tuple)):
+        return tuple(_hashable(x) for x in v)
+    if isinstance(v, dict):
+        return tuple(sorted((k, _hashable(x)) for k, x in v.items()))
+    return v
+
+
 class Decider:
     def __init__(self, pack, settings, clock: Callable[[], float]):
         self.pack = pack
@@ -21,7 +29,7 @@ class Decider:
 
     def on_result(self, check: CheckResult, t_spoken_end: float) -> list[dict]:
         now = self.clock()
-        latency_ms = int((now - t_spoken_end) * 1000)
+        latency_ms = round((now - t_spoken_end) * 1000)
 
         if check.confidence < self.settings.confidence_floor:
             self._log(check, "logged_low_conf", None, None, now)
@@ -42,7 +50,11 @@ class Decider:
 
         key = self._dedupe_key(check)
         last = self._last_note_at.get(key)
-        if last is not None and now - last < self.settings.dedupe_s:
+        if (
+            last is not None
+            and self.notes[last[1]].status != "fixed"
+            and now - last[0] < self.settings.dedupe_s
+        ):
             self._log(check, "deduped", None, None, now)
             return []
 
@@ -54,7 +66,7 @@ class Decider:
             latency_ms=latency_ms, created_at=now,
         )
         self.notes[note.id] = note
-        self._last_note_at[key] = now
+        self._last_note_at[key] = (now, note.id)
         self._log(check, "note", color, latency_ms, now)
         return [{"type": "note", "note": note.model_dump(by_alias=True)}]
 
@@ -103,7 +115,7 @@ class Decider:
     def _dedupe_key(self, check: CheckResult) -> tuple:
         spec = self.pack.statement_types.get(check.type)
         fields = spec.key_fields if spec else []
-        return (check.type, *[check.details.get(k) for k in fields])
+        return (check.type, *[_hashable(check.details.get(k)) for k in fields])
 
     def _fix_matching(self, check: CheckResult) -> list[dict]:
         if check.speaker != "rep":

@@ -1,8 +1,96 @@
 # Spot On
 
-Stub. Design: `docs/superpowers/specs/2026-12-04-spot-on-design.md`.
+Spot On is a silent second pair of ears for retail phone calls. It listens to both sides of a call, picks out the factual claims the rep makes (price, offers, stock, delivery, exchange value, warranty, returns, specs and facts about the customer), checks each one against the store's own data, and puts a note on the rep's screen while the customer is still on the line. It stays quiet when the rep is right. If a serious mistake is not fixed within 20 seconds, a manager gets an alert. After the call it produces a summary and three drafts (CRM note, review case, follow-up message) that a human approves with a click.
 
-Setup: `cp .env.example .env`, then `bash deploy/bootstrap.sh <PROJECT_ID>`.
-Smoke test: `python scripts/smoke_live.py --location asia-south1 --wav sample.wav`.
+Built for Build with Gemini, Challenge 3 (customer and frontline voice agents). All store data, customers and calls are invented.
 
-The scripts do not load `.env`; export its variables manually (e.g. `set -a; . ./.env; set +a`).
+- Live app: https://spot-on-build-with-gemini.vercel.app
+- Design: `docs/superpowers/specs/2026-12-04-spot-on-design.md`
+
+## How to use it (judges)
+
+1. Open the live app and pick **Replay a scripted call** (English or Hinglish). Optionally set **Store-floor noise** first (off, busy, very busy). Watch notes appear on the planted mistakes and stay quiet on correct statements.
+2. Or pick **Talk as the rep**, allow the microphone, and read the lines shown (or say anything). Hold the button or Space to ask a private question.
+3. Afterwards open **Ask about all calls** (questions to the call analyst) and **Results** (measured numbers).
+
+Each visitor gets 3 calls per hour, and at most 5 calls run at once. If a limit is hit, the page says so and points to the recorded demo video.
+
+## What runs where
+
+```
+Browser (Vercel, Vite + TypeScript)
+  ── WebSocket ──>  Cloud Run, asia-south1 (FastAPI, one asyncio task group per call)
+                      2 x Gemini Live sessions (rep, customer): input transcription only
+                      turn grouper -> spotter -> checker -> decide -> note / manager alert
+                      ask mode: short-lived Live session, audio goes only to the rep
+                      logger -> Firestore (call record) and BigQuery (one row per statement)
+                    Firestore: invented store data    Vertex AI Search: spec sheets, policy PDF
+                    Agent Engine: after-call agent, call-analyst agent (read-only BigQuery)
+                    Gemini Enterprise: the call analyst is registered there
+```
+
+- **Spotter** (`gemini-3.5-flash-lite`): finds statements in a closed turn and returns JSON.
+- **Checker** (`agents/checker/`): the records a statement needs are looked up in code from Firestore, then one model call returns the verdict as JSON with sources. A fast regional model (`gemini-3.5-flash-lite`) answers first; if it fails or takes over 1 s, `gemini-3.8-flash` is asked too and the first valid reply wins. The earlier ADK tool loop is still available (`CHECK_ENGINE=adk`) but was too slow (6 to 12 s). A result with no source is retried once and otherwise becomes "can't tell".
+- **Decide** (plain code): correct is quiet; partly right and "can't tell" with high seriousness are yellow; wrong and against-the-rules are red; a later correct statement on the same thing turns the note green.
+- **Everything electronics-specific lives in `config/packs/electronics.yaml`** (statement types, seriousness, vocabulary, domain prompt).
+- Model IDs are only set in `config/settings.py`.
+
+## Gemini Enterprise
+
+The call-analyst agent runs on Agent Engine and is registered as "Spot On Call Analyst" in a Gemini Enterprise app in the same project. Judges cannot sign in to that app, so the public **Ask about all calls** page sends questions to the same agent through the backend. It may only run `SELECT` on the `calls` and `statements` tables and never returns raw transcript text from talk or live calls.
+
+Screenshot of the agent answering inside Gemini Enterprise: **pending** (`docs/media/gemini-enterprise.png` does not exist yet).
+
+## Results
+
+Measured on 12 scripted calls (18 planted mistakes, 6 of them later fixed by the rep), 4 Dec 2026, by replaying each call through the backend's WebSocket (`scripts/replay.py`) and scoring with `scripts/score.py`. Raw numbers: `web/public/results.json`.
+
+| | Clean | Busy (20 dB) | Very busy (10 dB) |
+|---|---|---|---|
+| Mistakes found | 18 / 18 | 11 / 18 | 8 / 18 |
+| Right result | 18 / 18 | 11 / 18 | 8 / 18 |
+| False alarms per call | 0.25 | 0.17 | 0.25 |
+| Latency typical (p50) | 3.0 s | 2.5 s | 2.4 s |
+| Latency slowest 10% (p90) | 4.4 s | 3.7 s | 3.0 s |
+| Fixes noticed | 6 / 6 | 2 / 6 | 2 / 6 |
+| Cost per minute (estimate) | Rs 3.52 | Rs 3.52 | Rs 3.52 |
+
+How to read this:
+
+- Latency is from the end of the sentence to the note being created on the server. It does not include network time to the browser. The "push" stage rounds to 0 because it is stamped just before sending.
+- The 20 dB and 10 dB levels are signal-to-noise ratios against the RMS of the whole clip including its silences, so the ratio over speech alone is lower than the label says.
+- The noisy levels lose mistakes mainly because the Live transcription turns background chatter into extra speech attributed to the rep, which corrupts the turns the planted mistakes sit in. The latency columns for noisy levels are lower partly because fewer notes are produced, so do not read them as noise making Spot On faster.
+- The target is about 3 s; the clean p50 meets it and p90 does not.
+- Cost is an estimate, not a meter: about $0.04 of model cost per call-minute (the deck's figure) at 88 INR per USD. The backend does not count tokens.
+- Notes are matched to script turns by word overlap and timing, and a "false alarm" is a red or yellow note on a turn with no planted mistake. A found mistake counts a red or yellow note; a wrong fact about the customer is yellow by design.
+
+## Run it locally
+
+Needs Python 3.12 and Node, and a Google Cloud project with Vertex AI enabled and application-default credentials (`gcloud auth application-default login`).
+
+```
+python -m venv .venv && .venv/Scripts/pip install -r requirements.txt   # Windows; use .venv/bin on Linux/macOS
+cp .env.example .env                  # fill in GOOGLE_CLOUD_PROJECT etc.; scripts do not load .env themselves
+python -m pytest -W error -q          # offline tests; live ones need credentials: pytest -m live
+set -a; . ./.env; set +a              # export the variables for scripts and the server
+python scripts/seed.py --dry-run      # without --dry-run it writes the invented data to Firestore, BigQuery and Vertex AI Search
+uvicorn backend.main:app --port 8080
+cd web && cp .env.example .env        # VITE_BACKEND_URL=ws://localhost:8080
+npm install && npm run dev            # http://localhost:5173
+```
+
+For a local run, set `ALLOWED_ORIGIN=http://localhost:5173` for the backend. Deployment: `bash deploy/cloudrun.sh <PROJECT_ID> <ALLOWED_ORIGIN>` (Cloud Run, min 1 instance, max 3) and Vercel with root `web/`. Agents: `python deploy/agents.py --agent after_call` and `--agent call_analyst`.
+
+Test calls and noise are rendered with Gemini TTS: `python scripts/tts_calls.py all` and `python scripts/make_noise.py`. The harness: `python scripts/replay.py --url wss://<host> --call all --noise off` (also `busy`, `very_busy`), then `python scripts/score.py runs/`.
+
+## Abuse limits
+
+3 calls per client per hour (all modes share it), 5 calls at once, 5 minutes per call, CORS and WebSocket origin restricted to the web app. `deploy/bootstrap.sh` tries to create a $60 budget alert; it skips that step if no billing account is found, so check with `gcloud billing budgets list`. Limits are kept in memory per Cloud Run instance, and the service may run up to 3 instances, so the real ceilings are approximate. The client is identified by the X-Forwarded-For entry that Cloud Run appends (the last one), not the first, because the first can be forged. The test harness can skip the per-client limit with a shared secret (`SPOT_ON_TEST_TOKEN`) but still counts against the 5 at once.
+
+## What is real and what is not
+
+- All data is invented: products, prices, offers, customers, store rules, the policy PDF and the 12 scripted calls (voiced with Gemini text-to-speech). Any resemblance to a real store is accidental.
+- The "CRM" is a Firestore `actions` collection. Approving a draft writes a record there and nothing else; no real CRM is connected.
+- Spot On never speaks into the call. Ask-mode audio is played only to the rep.
+- Talk and live calls are transcribed live; the transcript is kept in Firestore for the after-call summary, the BigQuery `text` column is empty for them, and audio is never stored.
+- Not done: telephony, user accounts, multiple stores, a second vertical pack. Live-call mode (tab capture) works only in desktop Chrome and has not been verified against a real meeting. The Gemini Enterprise screenshot is pending. The test calls are scripted, so the numbers say little about real phone audio.

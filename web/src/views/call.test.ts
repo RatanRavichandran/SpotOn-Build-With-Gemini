@@ -226,6 +226,60 @@ it("keeps replay ducked until the private audio finishes playing", async () => {
   }
 });
 
+it("keeps a held question private after the server reports an early Ask failure", async () => {
+  const { view, start, closeAudio } = setup("live");
+  liveTracks();
+  ws.send.mockReturnValue(true);
+  try {
+    start();
+    await vi.waitFor(() => expect(ws.start).toHaveBeenCalledOnce());
+    const onStatus = ws.on.mock.calls.find(([type]) => type === "status")![1];
+    onStatus({ type: "status", state: "live", reason: null });
+    const onRepFrame = vi.mocked(micSource).mock.calls[0][1];
+    const onDone = ws.on.mock.calls.find(([type]) => type === "ask_done")![1];
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Space" }));
+    onDone({ type: "ask_done", reason: "error" });
+    onRepFrame(new Int16Array([1]));
+    expect(ws.sendAudio).not.toHaveBeenCalled();
+    expect(closeAudio).toHaveBeenCalledOnce();
+
+    window.dispatchEvent(new KeyboardEvent("keyup", { code: "Space" }));
+    onRepFrame(new Int16Array([2]));
+    expect(ws.send).toHaveBeenLastCalledWith({ type: "ask_end" });
+    expect(ws.sendAudio.mock.calls).toEqual([[0, new Int16Array([2])]]);
+  } finally {
+    view.dispose?.();
+  }
+});
+
+it("keeps a held question private if private playback cannot open", async () => {
+  const { view, start } = setup("live");
+  liveTracks();
+  const CallAudioContext = AudioContext;
+  let openings = 0;
+  vi.stubGlobal("AudioContext", class extends CallAudioContext {
+    constructor() {
+      super();
+      if (++openings === 2) throw new Error("No playback context available");
+    }
+  });
+  try {
+    start();
+    await vi.waitFor(() => expect(ws.start).toHaveBeenCalledOnce());
+    const onStatus = ws.on.mock.calls.find(([type]) => type === "status")![1];
+    onStatus({ type: "status", state: "live", reason: null });
+    const onRepFrame = vi.mocked(micSource).mock.calls[0][1];
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Space" }));
+    onRepFrame(new Int16Array([1]));
+    expect(ws.sendAudio).not.toHaveBeenCalled();
+    window.dispatchEvent(new KeyboardEvent("keyup", { code: "Space" }));
+    onRepFrame(new Int16Array([2]));
+    expect(ws.sendAudio.mock.calls).toEqual([[0, new Int16Array([2])]]);
+  } finally {
+    view.dispose?.();
+  }
+});
+
 it("rejects a live start when sharing stops while microphone permission is pending", async () => {
   const { root, view, start, closeAudio } = setup("live");
   const { tab, mic, stopSharing } = liveTracks();

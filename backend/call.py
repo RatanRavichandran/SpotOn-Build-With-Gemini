@@ -161,6 +161,7 @@ class CallSession:
         self._outbox: asyncio.Queue[dict | bytes] = asyncio.Queue()
         self._ask_audio: asyncio.Queue[bytes | None] | None = None
         self._ask_task: asyncio.Task | None = None
+        self._ask_held = False  # a failed provider can finish before the rep lets go
         self._check_slots = asyncio.Semaphore(MAX_CHECKS)
         self._tasks: set[asyncio.Task] = set()
         self._tg: asyncio.TaskGroup | None = None
@@ -253,7 +254,8 @@ class CallSession:
         side = CHANNEL_SIDES.get(channel)
         if side is None:
             return
-        if side == "rep" and self._ask_task is not None and self.start_msg.get("mode") != "replay":
+        if (side == "rep" and (self._ask_held or self._ask_task is not None)
+                and self.start_msg.get("mode") != "replay"):
             return
         await self._transcribers[side].send(pcm)
 
@@ -266,10 +268,11 @@ class CallSession:
         elif kind == "mark_seen":
             for ev in self._decider.mark_seen(str(msg.get("note_id"))):
                 self._emit(ev)
-        elif kind == "ask_start" and self._ask_task is None:
+        elif kind == "ask_start" and self._ask_task is None and not self._ask_held:
             self._start_ask()
-        elif kind == "ask_end" and self._ask_task is not None:
-            if msg.get("cancel") is True:
+        elif kind == "ask_end":
+            self._ask_held = False
+            if msg.get("cancel") is True and self._ask_task is not None:
                 self._ask_audio = None
                 self._ask_task.cancel()
             elif self._ask_audio is not None:
@@ -282,6 +285,7 @@ class CallSession:
         if task is not None:
             self._ask_audio = audio
             self._ask_task = task
+            self._ask_held = True
             task.add_done_callback(self._finish_ask)
 
     async def _run_ask(self, audio: asyncio.Queue[bytes | None]) -> str:

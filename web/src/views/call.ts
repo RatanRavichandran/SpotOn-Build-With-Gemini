@@ -54,7 +54,6 @@ interface Row {
 }
 
 interface AskTurn {
-  input: "space" | number | null;
   phase: "holding" | "answering" | "cancelled" | "finishing";
   playback: AudioContext;
   nextAudioAt: number;
@@ -96,6 +95,7 @@ export function renderCall({ root, query }: RouteContext): View {
   let streaming = false; // mic and tab frames are only sent between the start message and the end
   let repMic: Capture | undefined;
   let ask: AskTurn | undefined;
+  let askInput: "space" | number | null = null; // the gesture can outlast the provider session
   const askListeners = new AbortController();
   let clipPlay: Replay | undefined;
   let clipId = 0;
@@ -122,7 +122,9 @@ export function renderCall({ root, query }: RouteContext): View {
   const endBtn = el("button", { type: "button", class: "btn danger", disabled: true }, "End call");
   const skipBtn = el("button", { type: "button", class: "btn", disabled: true, title: "Move on to the next customer line" }, "Skip");
   const scriptPanel = el("section", { class: `script-panel${mode === "talk" ? "" : " hidden"}`, "aria-live": "polite" });
-  const hintBar = el("p", { class: `notice small${interactive ? "" : " hidden"}` }, HEADPHONES, " ", PRIVACY);
+  const hintBar = el("p", { class: `notice small${interactive ? "" : " hidden"}` },
+    mode === "live" ? "Use headphones. Before holding to ask, mute your microphone in the separate meeting." : HEADPHONES,
+    " ", PRIVACY);
   const setupCard = el("div", { class: "setup-card" });
   const setupOverlay = el("div", { class: `overlay${interactive ? "" : " hidden"}` }, setupCard);
   const managerLink = el("a", { class: "btn", href: `/manager/${callId}`, target: "_blank", rel: "noopener" }, "Open manager view");
@@ -169,11 +171,16 @@ export function renderCall({ root, query }: RouteContext): View {
 
   // ---- private press-to-talk audio, independent of call audio and transcripts ----
   function releaseAskMic(turn: AskTurn): void {
-    turn.input = null;
     turn.startup.abort();
     turn.capture?.stop();
     turn.capture = undefined;
+  }
+
+  function releaseAskGesture(): void {
+    if (askInput === null) return;
+    askInput = null;
     holdBtn.setAttribute("aria-pressed", "false");
+    if (!ask) repMic?.resetFrames?.();
   }
 
   function stopAskPlayback(turn: AskTurn): void {
@@ -186,12 +193,18 @@ export function renderCall({ root, query }: RouteContext): View {
     releaseAskMic(turn);
     stopAskPlayback(turn);
     ask = undefined;
-    repMic?.resetFrames?.(); // discard any partly filled frame from the private turn
+    if (askInput === null) repMic?.resetFrames?.(); // discard any partly filled frame from the private turn
   }
 
-  function cancelAsk(message = ""): void {
+  function cancelAsk(message = "", keepGesture = false): void {
     const turn = ask;
-    if (!turn || turn.phase === "cancelled") return;
+    const held = askInput !== null;
+    if (!keepGesture) releaseAskGesture();
+    if (!turn) {
+      if (held) socket?.send({ type: "ask_end", cancel: true });
+      return;
+    }
+    if (turn.phase === "cancelled") return;
     if (turn.phase === "finishing" || !socket?.send({ type: "ask_end", cancel: true })) {
       finishAsk(turn);
     } else {
@@ -205,7 +218,10 @@ export function renderCall({ root, query }: RouteContext): View {
   }
 
   function startAsk(input: "space" | number): boolean {
-    if (holdBtn.disabled || ask || !socket) return false;
+    if (holdBtn.disabled || ask || askInput !== null || !socket) return false;
+    askInput = input;
+    repMic?.resetFrames?.();
+    holdBtn.setAttribute("aria-pressed", "true");
     askPanel.classList.remove("hidden");
     askText.textContent = "";
     let playback: AudioContext;
@@ -213,21 +229,19 @@ export function renderCall({ root, query }: RouteContext): View {
       playback = new AudioContext();
     } catch {
       askStatus.textContent = "Could not start private audio.";
-      return false;
+      return true;
     }
     if (!socket.send({ type: "ask_start" })) {
       void playback.close().catch(() => {});
       askStatus.textContent = "The call is disconnected.";
-      return false;
+      return true;
     }
-    const turn: AskTurn = { input, phase: "holding", playback, nextAudioAt: 0, startup: new AbortController() };
+    const turn: AskTurn = { phase: "holding", playback, nextAudioAt: 0, startup: new AbortController() };
     ask = turn;
-    repMic?.resetFrames?.();
     replay?.setVolume(0.2);
-    holdBtn.setAttribute("aria-pressed", "true");
     askStatus.textContent = interactive ? "Listening…" : "Opening microphone…";
     void playback.resume().catch(() => {
-      if (ask === turn) cancelAsk("Could not play the private answer.");
+      if (ask === turn) cancelAsk("Could not play the private answer.", true);
     });
     if (!interactive) {
       void micSource(ctx, (pcm) => {
@@ -237,14 +251,20 @@ export function renderCall({ root, query }: RouteContext): View {
         turn.capture = capture;
         askStatus.textContent = "Listening…";
       }, (error: unknown) => {
-        if (ask === turn && turn.phase === "holding") cancelAsk(micErrorMessage(error));
+        if (ask === turn && turn.phase === "holding") cancelAsk(micErrorMessage(error), true);
       });
     }
     return true;
   }
 
   function endAsk(input: "space" | number): void {
-    if (!ask || ask.input !== input) return;
+    if (askInput !== input) return;
+    releaseAskGesture();
+    if (!ask) {
+      socket?.send({ type: "ask_end" });
+      return;
+    }
+    if (ask.phase === "cancelled") return;
     ask.phase = "answering";
     releaseAskMic(ask);
     if (socket?.send({ type: "ask_end" })) askStatus.textContent = "Getting an answer…";
@@ -280,7 +300,7 @@ export function renderCall({ root, query }: RouteContext): View {
   function onRepFrame(pcm: Int16Array): void {
     if (!streaming) return;
     if (ask?.phase === "holding") socket?.sendAudio(2, pcm);
-    else if (!ask) socket?.sendAudio(0, pcm);
+    else if (!ask && askInput === null) socket?.sendAudio(0, pcm);
   }
 
   holdBtn.addEventListener("pointerdown", (ev) => {
@@ -288,7 +308,7 @@ export function renderCall({ root, query }: RouteContext): View {
   });
   holdBtn.addEventListener("pointerup", (ev) => endAsk(ev.pointerId));
   function cancelPointer(ev: PointerEvent): void {
-    if (ask?.input === ev.pointerId) cancelAsk();
+    if (askInput === ev.pointerId) cancelAsk();
   }
   holdBtn.addEventListener("pointercancel", cancelPointer);
   holdBtn.addEventListener("lostpointercapture", cancelPointer);
@@ -298,10 +318,10 @@ export function renderCall({ root, query }: RouteContext): View {
     if (ev.code !== "Space" || ev.ctrlKey || ev.altKey || ev.metaKey || ev.defaultPrevented) return;
     if (ev.target !== holdBtn && ev.target instanceof HTMLElement &&
         (ev.target.isContentEditable || ev.target.closest("button, a, input, textarea, select"))) return;
-    if (ask?.input === "space" || (!ev.repeat && startAsk("space"))) ev.preventDefault();
+    if (askInput === "space" || (!ev.repeat && startAsk("space"))) ev.preventDefault();
   }, askListenerOptions);
   window.addEventListener("keyup", (ev) => {
-    if (ev.code === "Space" && ask?.input === "space") {
+    if (ev.code === "Space" && askInput === "space") {
       ev.preventDefault();
       endAsk("space");
     }
@@ -543,6 +563,7 @@ export function renderCall({ root, query }: RouteContext): View {
   function releaseAudio(): void {
     streaming = false;
     holdBtn.disabled = true;
+    releaseAskGesture();
     if (ask) finishAsk(ask);
     askPanel.classList.add("hidden");
     askText.textContent = "";

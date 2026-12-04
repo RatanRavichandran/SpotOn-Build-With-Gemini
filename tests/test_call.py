@@ -189,7 +189,8 @@ async def until(cond, timeout=2.0):
 
 
 class Harness:
-    def __init__(self, *, checker=None, after_call=None, hub=None, live=None, decider=Decider):
+    def __init__(self, *, checker=None, after_call=None, hub=None, live=None, decider=Decider,
+                 start_msg=START):
         self.clock = FakeClock(1000.0)
         self.live = live or FakeLive()
         self.logger = RecordingLogger()
@@ -210,7 +211,7 @@ class Harness:
             decider_factory=lambda clock: decider(PACK, settings, clock),
             logger=self.logger, after_call=after_call, live_factory=self.live,
             settings=settings, vocab=PACK.vocab, hub=self.hub)
-        self.session = CallSession("call-1", START, self.send_json, self.send_bytes, deps,
+        self.session = CallSession("call-1", start_msg, self.send_json, self.send_bytes, deps,
                                    clock=self.clock, sleep=self.sleep, poll_s=0.002, tick_s=0.002)
         self.task: asyncio.Task | None = None
 
@@ -493,6 +494,24 @@ async def test_disconnect_closes_an_ask_waiting_for_an_answer():
     await h.stop("disconnect")
     assert h.live.sessions["ask"][0].closed
     assert not h.bytes_sent and not h.events("ask_done") and not h.logger.turns
+
+
+async def test_ask_open_failure_keeps_rep_audio_private_until_release():
+    h = Harness(start_msg={**START, "mode": "live"})
+    await h.start()
+    try:
+        h.live.fail_connects = 1
+        await h.session.on_control({"type": "ask_start"})
+        await until(lambda: h.events("ask_done"))
+        assert h.events("ask_done") == [{"type": "ask_done", "reason": "error"}]
+        await h.session.on_audio(0, b"\x01\x00" * 640)
+        await h.session.on_control({"type": "ask_end"})
+        await h.session.on_audio(0, b"\x02\x00" * 640)
+        rep = h.live.sessions["rep"][0]
+        await until(lambda: rep.audio and rep.audio[-1] == b"\x02\x00" * 640)
+        assert rep.audio == [b"\x02\x00" * 640]
+    finally:
+        await h.stop()
 
 
 async def test_incomplete_turn_is_joined_with_the_next():

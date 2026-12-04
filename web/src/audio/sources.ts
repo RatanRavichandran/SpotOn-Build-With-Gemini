@@ -82,9 +82,31 @@ async function streamSource(
   ctx: AudioContext,
   stream: MediaStream,
   onFrame: (pcm: Int16Array) => void,
+  signal?: AbortSignal,
 ): Promise<Capture> {
+  let tracksStopped = false;
+  const stopTracks = () => {
+    if (tracksStopped) return;
+    tracksStopped = true;
+    stream.getTracks().forEach((track) => track.stop());
+  };
+  let onAbort: (() => void) | undefined;
   try {
-    await ctx.audioWorklet.addModule(workletUrl);
+    signal?.throwIfAborted();
+    const loadModule = ctx.audioWorklet.addModule(workletUrl);
+    if (signal) {
+      const cancelled = new Promise<never>((_, reject) => {
+        onAbort = () => {
+          stopTracks();
+          reject(signal.reason);
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      await Promise.race([loadModule, cancelled]);
+      signal.throwIfAborted();
+    } else {
+      await loadModule;
+    }
     const node = new AudioWorkletNode(ctx, "pcm-framer");
     node.port.onmessage = (e: MessageEvent<Int16Array>) => onFrame(e.data);
     const src = ctx.createMediaStreamSource(stream);
@@ -100,21 +122,28 @@ async function streamSource(
         src.disconnect();
         node.disconnect();
         mute.disconnect();
-        stream.getTracks().forEach((t) => t.stop());
+        stopTracks();
       },
     };
   } catch (e) {
-    stream.getTracks().forEach((t) => t.stop()); // never leave a granted microphone or share open
+    stopTracks();
     throw e;
+  } finally {
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
   }
 }
 
 /** The rep's microphone as PCM frames. Echo cancellation stays on: the customer clip plays on the speakers. */
-export async function micSource(ctx: AudioContext, onFrame: (pcm: Int16Array) => void): Promise<Capture> {
+export async function micSource(
+  ctx: AudioContext,
+  onFrame: (pcm: Int16Array) => void,
+  signal?: AbortSignal,
+): Promise<Capture> {
+  signal?.throwIfAborted();
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
   });
-  return streamSource(ctx, stream, onFrame);
+  return streamSource(ctx, stream, onFrame, signal);
 }
 
 /** Thrown by tabSource when the share has no audio track ("Share tab audio" was not ticked). */
@@ -141,8 +170,14 @@ export async function tabSource(
   ctx: AudioContext,
   onFrame: (pcm: Int16Array) => void,
   onEnded: () => void,
+  signal?: AbortSignal,
 ): Promise<Capture> {
+  signal?.throwIfAborted();
   const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+  if (signal?.aborted) {
+    stream.getTracks().forEach((track) => track.stop());
+    signal.throwIfAborted();
+  }
   const video = stream.getVideoTracks();
   const audio = stream.getAudioTracks();
   const isBrowserTab = video[0]?.getSettings().displaySurface === "browser";
@@ -165,7 +200,8 @@ export async function tabSource(
   track.addEventListener("ended", reportEnded, { once: true });
   let cap: Capture;
   try {
-    cap = await streamSource(ctx, stream, onFrame);
+    if (track.readyState === "ended") reportEnded();
+    cap = await streamSource(ctx, stream, onFrame, signal);
   } catch (error) {
     track.removeEventListener("ended", reportEnded);
     throw error;

@@ -80,6 +80,7 @@ export function renderCall({ root, query }: RouteContext): View {
   let timer = 0;
   let ended = false;
   let ending = false;
+  let captureStartup: AbortController | undefined;
   let customerName = customerId;
   const captures: Capture[] = []; // microphone / tab capture, all released on every exit path
   let streaming = false; // mic and tab frames are only sent between the start message and the end
@@ -358,6 +359,7 @@ export function renderCall({ root, query }: RouteContext): View {
   /** Stops every microphone/tab track, the customer clip and the pacing timers. Safe to call twice. */
   function releaseAudio(): void {
     streaming = false;
+    captureStartup?.abort();
     clipId++;
     clipPlay?.stop();
     clipPlay = undefined;
@@ -439,7 +441,10 @@ export function renderCall({ root, query }: RouteContext): View {
   };
 
   // ---- talk / live: permission step, then devices, then the socket ----
-  const setup = (heading: string, intro: string, support: ReturnType<typeof micSupport>, onGo: () => Promise<void>) => {
+  const setup = (
+    heading: string, intro: string, support: ReturnType<typeof micSupport>,
+    onGo: (startup: AbortController) => Promise<void>,
+  ) => {
     const go = el("button", { type: "button", class: "btn primary big" }, mode === "talk" ? "Allow microphone and start" : "Choose the tab and start");
     const msg = el("p", { class: "setup-msg", role: "alert" });
     if (!support.ok) {
@@ -461,7 +466,8 @@ export function renderCall({ root, query }: RouteContext): View {
       msg.textContent = "";
       const attempt = async () => {
         ctx = new AudioContext();
-        await onGo();
+        captureStartup = new AbortController();
+        await onGo(captureStartup);
       };
       attempt().catch((e: unknown) => {
         releaseAudio(); // a granted mic or share must not stay open if the call never starts
@@ -493,7 +499,7 @@ export function renderCall({ root, query }: RouteContext): View {
       "Tab sharing stopped, so the customer's audio has ended. Your microphone is still being checked; press End call when you are done.");
   };
 
-  const talkGo = async () => {
+  const talkGo = async ({ signal }: AbortController) => {
     await ctx.resume();
     // Fetch the script first: nothing is opened if it is broken.
     let script;
@@ -507,7 +513,7 @@ export function renderCall({ root, query }: RouteContext): View {
     if (ended) return;
     let mic: Capture;
     try {
-      mic = await micSource(ctx, (pcm) => streaming && socket?.sendAudio(0, pcm));
+      mic = await micSource(ctx, (pcm) => streaming && socket?.sendAudio(0, pcm), signal);
     } catch (e) {
       throw new UserFacingError(micErrorMessage(e));
     }
@@ -528,7 +534,7 @@ export function renderCall({ root, query }: RouteContext): View {
     }
   };
 
-  const liveGo = async () => {
+  const liveGo = async (startup: AbortController) => {
     const stopped = new UserFacingError("Tab sharing stopped before the call started. Press Try again and share the tab with audio.");
     let sharingStopped = false;
     let signalShareStopped: () => void = () => {};
@@ -540,9 +546,10 @@ export function renderCall({ root, query }: RouteContext): View {
         if (streaming) onTabEnded();
         else {
           sharingStopped = true;
+          startup.abort(stopped);
           signalShareStopped();
         }
-      });
+      }, startup.signal);
     } catch (e) {
       if (sharingStopped) throw stopped;
       if (e instanceof NotBrowserTabError) throw new UserFacingError(e.message);
@@ -556,7 +563,7 @@ export function renderCall({ root, query }: RouteContext): View {
     if (sharingStopped) throw stopped;
     let mic: Capture | void;
     try {
-      const openingMic = micSource(ctx, (pcm) => streaming && socket?.sendAudio(0, pcm)).then((capture) => {
+      const openingMic = micSource(ctx, (pcm) => streaming && socket?.sendAudio(0, pcm), startup.signal).then((capture) => {
         if (ended || sharingStopped) return void capture.stop();
         return capture;
       });

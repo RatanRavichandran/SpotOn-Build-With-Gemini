@@ -14,6 +14,7 @@ from collections.abc import Iterator
 CHUNK_MS = 40
 CHUNK_BYTES = 16000 * 2 * CHUNK_MS // 1000  # 1280
 REP, CUSTOMER = 0, 1
+SUMMARY_TIMEOUT_S = 30.0
 
 
 def read_pcm(path: str) -> bytes:
@@ -54,18 +55,21 @@ async def replay(args) -> None:
             async for msg in ws:
                 if isinstance(msg, bytes):
                     continue  # ask audio: not used by replay
-                print(f"[{time.monotonic() - t0:7.2f}s] {msg}", flush=True)
-                if json.loads(msg).get("type") == "summary":
+                event = json.loads(msg)
+                if event.get("type") == "summary":
+                    event.pop("action", None)  # the rep approval capability is not replay output
+                    print(f"[{time.monotonic() - t0:7.2f}s] {json.dumps(event)}", flush=True)
                     return
+                print(f"[{time.monotonic() - t0:7.2f}s] {msg}", flush=True)
 
         recv = asyncio.create_task(printer())
         await asyncio.gather(*(stream(ws, pcm, ch) for pcm, ch in streams))
         await asyncio.sleep(args.tail_s)  # let the last turns get checked
         await ws.send(json.dumps({"type": "end"}))
         try:
-            await asyncio.wait_for(recv, args.tail_s)
+            await asyncio.wait_for(recv, SUMMARY_TIMEOUT_S)
         except TimeoutError:
-            pass  # no summary (after-call not configured): the socket closes after "ended"
+            pass  # a server without summaries closes the socket after "ended"
 
 
 def main() -> None:

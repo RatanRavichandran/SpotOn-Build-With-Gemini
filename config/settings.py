@@ -7,6 +7,7 @@ class Settings(BaseSettings):
 
     project: str = Field("", validation_alias=AliasChoices("GOOGLE_CLOUD_PROJECT", "project"))
     location: str = Field("asia-south1", validation_alias=AliasChoices("GOOGLE_CLOUD_LOCATION", "location"))
+    check_location: str = "global"
     live_model: str = "gemini-3.8-live"
     spot_model: str = "gemini-3.5-flash-lite"
     check_model: str = "gemini-3.8-flash"

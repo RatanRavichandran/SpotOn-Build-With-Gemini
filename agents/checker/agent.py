@@ -7,7 +7,6 @@ no business producing. We instead parse the final text ourselves, which lets us 
 import asyncio
 import json
 import logging
-import os
 import re
 import time
 import uuid
@@ -146,18 +145,20 @@ class Checker:
         if lang in self._adk:
             return self._adk[lang]
         from google.adk.agents import LlmAgent
+        from google.adk.models.google_llm import Gemini
         from google.adk.runners import InMemoryRunner
         from google.genai import types
 
         s = self.settings
-        if s.project:
-            os.environ.setdefault("GOOGLE_CLOUD_PROJECT", s.project)
-        os.environ.setdefault("GOOGLE_CLOUD_LOCATION", s.location)
-        os.environ.setdefault("GOOGLE_GENAI_USE_VERTEXAI", "true" if s.use_vertex else "false")
+        client_kwargs: dict[str, bool | str] = {"enterprise": s.use_vertex}
+        if s.use_vertex:
+            client_kwargs["location"] = s.check_location
+            if s.project:
+                client_kwargs["project"] = s.project
 
         agent = LlmAgent(
             name=AGENT_NAME,
-            model=s.check_model,
+            model=Gemini(model=s.check_model, client_kwargs=client_kwargs),
             # callable so "today" is evaluated per call, not at process start
             instruction=lambda _ctx: build_instruction(self.pack, lang, date.today()),
             tools=list(self.tools),

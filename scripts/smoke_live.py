@@ -1,6 +1,6 @@
 """Smoke test: Live transcription latency + JSON-mode calls on SPOT/CHECK models.
 
-Usage: python scripts/smoke_live.py --location asia-south1 --wav recording.wav
+Usage: python scripts/smoke_live.py --location asia-south1 --check-location global --wav recording.wav
 Env: GOOGLE_CLOUD_PROJECT, GOOGLE_GENAI_USE_VERTEXAI (default true), GEMINI_API_KEY (if false).
 """
 import argparse
@@ -90,14 +90,18 @@ def json_test(client: genai.Client, model: str) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--location", default=os.getenv("GOOGLE_CLOUD_LOCATION", "asia-south1"))
+    ap.add_argument("--location", default=os.getenv("GOOGLE_CLOUD_LOCATION", "asia-south1"),
+                    help="Vertex location for Live and spotter")
+    ap.add_argument("--check-location", default=os.getenv("CHECK_LOCATION", "global"),
+                    help="Vertex location for the checker")
     ap.add_argument("--wav", required=True, help="16 kHz mono 16-bit WAV")
     args = ap.parse_args()
     client = make_client(args.location)
     print(f"location={args.location} live={LIVE_MODEL}")
     asyncio.run(live_test(client, args.wav))
     json_test(client, SPOT_MODEL)
-    json_test(client, CHECK_MODEL)
+    print(f"check_location={args.check_location}")
+    json_test(make_client(args.check_location), CHECK_MODEL)
 
 
 if __name__ == "__main__":

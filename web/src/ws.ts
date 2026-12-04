@@ -75,8 +75,11 @@ export class CallSocket {
     this.send(msg);
   }
 
-  send(msg: object): void {
-    if (this.ws.readyState === OPEN) this.ws.send(JSON.stringify(msg));
+  /** Returns whether the message was actually sent (the socket is open). */
+  send(msg: object): boolean {
+    if (this.ws.readyState !== OPEN) return false;
+    this.ws.send(JSON.stringify(msg));
+    return true;
   }
 
   /** Returns false when the frame was dropped because the socket is backed up or not open. */

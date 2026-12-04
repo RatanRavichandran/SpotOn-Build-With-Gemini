@@ -127,3 +127,4 @@ h1, h2, h3 { margin: 0; }
 .alert-panel.full { min-height: 240px; justify-content: center; border-color: var(--line); }
 .alert-panel.full.open { border-color: var(--red); }
 @media (prefers-reduced-motion: reduce) { .alert-panel.slide { transition: none; } }
+.alert-problem { margin: 0; color: var(--red); font-weight: 600; font-size: 0.9rem; }

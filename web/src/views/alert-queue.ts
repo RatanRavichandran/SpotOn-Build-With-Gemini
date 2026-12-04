@@ -9,7 +9,13 @@ export interface AlertItem {
   receivedAt: number;
   /** "fixed" is a short-lived state: the panel says the rep fixed it, then removes the alert. */
   state: "open" | "fixed";
+  /** Mark seen progress: the alert closes only when the server's note_update echo arrives. */
+  send: SendState;
+  /** The call has ended: the alert stays visible but can no longer be marked seen. */
+  ended: boolean;
 }
+
+export type SendState = "idle" | "sending" | "failed" | "timeout";
 
 /** Whole seconds unfixed now: the server's figure at receipt plus local time since receipt. */
 export function elapsedSince(receivedAtMs: number, nowMs: number, baseSeconds: number): number {
@@ -18,7 +24,7 @@ export function elapsedSince(receivedAtMs: number, nowMs: number, baseSeconds: n
 
 /** Adds an alert (oldest first, newest last). A repeated alert for the same note replaces it. */
 export function addAlert(queue: AlertItem[], note: Note, unfixedS: number, nowMs: number): AlertItem[] {
-  const item: AlertItem = { note, baseSeconds: unfixedS, receivedAt: nowMs, state: "open" };
+  const item: AlertItem = { note, baseSeconds: unfixedS, receivedAt: nowMs, state: "open", send: "idle", ended: false };
   return [...queue.filter((a) => a.note.id !== note.id), item];
 }
 
@@ -40,4 +46,22 @@ export function applyUpdate(queue: AlertItem[], noteId: string, status: NoteStat
 
 export function removeAlert(queue: AlertItem[], noteId: string): AlertItem[] {
   return queue.filter((a) => a.note.id !== noteId);
+}
+
+const patch = (queue: AlertItem[], noteId: string, change: (a: AlertItem) => AlertItem): AlertItem[] =>
+  queue.map((a) => (a.note.id === noteId ? change(a) : a));
+
+/** Mark seen was pressed: the message was sent (waiting for the echo) or could not be sent. */
+export function markSendResult(queue: AlertItem[], noteId: string, sent: boolean): AlertItem[] {
+  return patch(queue, noteId, (a) => ({ ...a, send: sent ? "sending" : "failed" }));
+}
+
+/** No echo arrived in time. Only an alert still waiting for one times out. */
+export function markSendTimeout(queue: AlertItem[], noteId: string): AlertItem[] {
+  return patch(queue, noteId, (a) => (a.send === "sending" ? { ...a, send: "timeout" } : a));
+}
+
+/** The call ended: every open alert stays on screen but is flagged as from an ended call. */
+export function markEnded(queue: AlertItem[]): AlertItem[] {
+  return queue.map((a) => ({ ...a, ended: true }));
 }

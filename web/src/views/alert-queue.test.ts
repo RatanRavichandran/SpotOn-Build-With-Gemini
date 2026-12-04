@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Note } from "../types";
-import { addAlert, applyUpdate, currentAlert, elapsedSince, removeAlert } from "./alert-queue";
+import { addAlert, applyUpdate, currentAlert, elapsedSince, markEnded, markSendResult, markSendTimeout, removeAlert } from "./alert-queue";
 import { chime } from "../audio/chime";
 
 const note = (id: string): Note => ({
@@ -76,5 +76,36 @@ describe("chime", () => {
     const s = stub("suspended");
     expect(chime(s.ctx)).toBe(false);
     expect(s.started).toHaveLength(0);
+  });
+});
+
+describe("mark seen confirmation states", () => {
+  const one = () => addAlert([], note("a"), 20, 0);
+  it("starts idle and not ended", () => {
+    expect(one()[0]).toMatchObject({ send: "idle", ended: false });
+  });
+  it("a sent message waits (sending) and the alert stays until the echo", () => {
+    const q = markSendResult(one(), "a", true);
+    expect(q[0].send).toBe("sending");
+    expect(q).toHaveLength(1);
+    expect(applyUpdate(q, "a", "seen")).toEqual([]); // confirmed by the note_update echo
+  });
+  it("a message that could not be sent keeps the alert and marks it failed", () => {
+    const q = markSendResult(one(), "a", false);
+    expect(q[0].send).toBe("failed");
+    expect(markSendResult(q, "a", true)[0].send).toBe("sending"); // retry
+  });
+  it("times out only while still waiting for the echo", () => {
+    expect(markSendTimeout(markSendResult(one(), "a", true), "a")[0].send).toBe("timeout");
+    expect(markSendTimeout(one(), "a")[0].send).toBe("idle");
+    expect(markSendTimeout(markSendResult(one(), "a", false), "a")[0].send).toBe("failed");
+  });
+  it("a fixed echo also closes it (after the brief fixed state)", () => {
+    const q = applyUpdate(markSendResult(one(), "a", true), "a", "fixed");
+    expect(q[0].state).toBe("fixed");
+  });
+  it("marks every alert as from an ended call", () => {
+    const q = markEnded(addAlert(one(), note("b"), 20, 1));
+    expect(q.every((a) => a.ended)).toBe(true);
   });
 });

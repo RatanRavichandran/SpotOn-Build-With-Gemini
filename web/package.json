@@ -11,6 +11,7 @@
     "wavs": "node scripts/make-placeholder-wavs.mjs"
   },
   "devDependencies": {
+    "happy-dom": "^21.0.4",
     "typescript": "^5.6.0",
     "vite": "^6.0.0",
     "vitest": "^3.0.0"

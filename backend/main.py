@@ -168,7 +168,7 @@ def create_app(settings=default_settings,
                     break
                 try:
                     msg = json.loads(frame.get("text") or "")
-                except ValueError:
+                except Exception:  # ValueError, RecursionError (deeply nested), ...
                     continue  # binary or malformed frames are ignored
                 if isinstance(msg, dict):
                     await hub.manager_control(call_id, msg)

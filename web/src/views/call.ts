@@ -77,7 +77,7 @@ export function renderCall({ root, query }: RouteContext): View {
   const alertPanel = createAlertPanel({
     variant: "slide",
     audio: ctx,
-    onMarkSeen: (id) => socket?.send({ type: "mark_seen", note_id: id }),
+    onMarkSeen: (id) => socket?.send({ type: "mark_seen", note_id: id }) ?? false,
   });
   const startOverlay = el("div", { class: "overlay hidden" },
     el("button", { type: "button", class: "btn primary big" }, "Click to start the call"));
@@ -217,6 +217,7 @@ export function renderCall({ root, query }: RouteContext): View {
   const showEnded = (message: string, reason: string | null) => {
     if (ended) return;
     ended = true;
+    alertPanel.setConnected(false);
     window.clearInterval(timer);
     replay?.stop();
     liveDot.textContent = "● ENDED";

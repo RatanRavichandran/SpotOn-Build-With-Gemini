@@ -139,3 +139,16 @@ def test_mark_seen_on_manager_socket_reaches_rep_and_manager(a):
             seen = {"type": "note_update", "note_id": "s-0001", "status": "seen"}
             assert ws.receive_json() == seen  # the end and unknown id did nothing before this
             assert mgr.receive_json() == seen
+
+
+def test_manager_socket_survives_a_deeply_nested_frame(a):
+    with a.client.websocket_connect("/ws/manager/c4", headers={"origin": ORIGIN}) as mgr:
+        mgr.send_text("[" * 100000)  # json raises RecursionError, which is not a ValueError
+        mgr.send_json({"type": "mark_seen", "note_id": "x"})
+        with a.client.websocket_connect("/ws/call/c4", headers={"origin": ORIGIN}) as ws:
+            ws.send_json(START)
+            assert ws.receive_json()["state"] == "live"
+            ws.send_json({"type": "end"})
+            assert ws.receive_json()["state"] == "ended"
+            assert ws.receive_json()["type"] == "summary"
+        assert mgr.receive_json()["type"] == "summary"  # still subscribed and writing

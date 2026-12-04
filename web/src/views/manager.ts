@@ -31,7 +31,7 @@ export function renderManager({ root, params }: RouteContext): View {
     variant: "full",
     idleText: idle,
     audio: ctx,
-    onMarkSeen: (id) => socket?.send({ type: "mark_seen", note_id: id }),
+    onMarkSeen: (id) => socket?.send({ type: "mark_seen", note_id: id }) ?? false,
   });
 
   root.append(
@@ -50,6 +50,7 @@ export function renderManager({ root, params }: RouteContext): View {
     banner.className = "banner";
     banner.replaceChildren(el("strong", {}, message), " ", el("a", { class: "btn", href: "/", "data-link": true }, "Back to the start"));
     panel.setIdleText("Not connected, so no alerts can arrive.");
+    panel.setConnected(false);
   };
 
   const url = managerUrl(callId);
@@ -75,7 +76,13 @@ export function renderManager({ root, params }: RouteContext): View {
     }, () => undefined); // the close handler below reports it
     sock.on("alert", (ev: Extract<ServerEvent, { type: "alert" }>) => panel.add(ev.note, ev.unfixed_s));
     sock.on("note_update", (ev: Extract<ServerEvent, { type: "note_update" }>) => panel.update(ev.note_id, ev.status));
-    sock.on("summary", () => panel.setIdleText(`Call ${callId} has ended. No more alerts will arrive.`));
+    sock.on("summary", () => {
+      if (closed) return;
+      chip.textContent = "Call ended";
+      chip.className = "chip off";
+      panel.setIdleText(`Call ${callId} has ended. No more alerts will arrive.`);
+      panel.markEnded();
+    });
     sock.on("close", (ev) => {
       // Browsers report a rejected handshake (wrong ALLOWED_ORIGIN, server down) as 1006, not 1008.
       fail(ev.code === 1008 || !everOpened

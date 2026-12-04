@@ -86,3 +86,12 @@ def test_max_two_joins():
     t = g.turn_complete()
     assert t.text == "d"
     assert t.joins == 0
+
+
+def test_next_turn_id_predicts_the_closing_id():
+    g, _ = make("customer")
+    assert g.next_turn_id == "customer-t-001"
+    g.feed("hello")
+    turn = g.turn_complete()
+    assert turn.id == "customer-t-001"
+    assert g.next_turn_id == "customer-t-002"

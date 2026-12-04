@@ -1,0 +1,104 @@
+"""WebSocket API tests: TestClient with fake deps (no network, no credentials)."""
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from backend.call import CallDeps
+from backend.decide import Decider
+from backend.main import catalog_hint, create_app
+from backend.models import AfterCall
+from config.settings import settings
+from tests.test_call import PACK, START, FakeChecker, FakeLive, FakeSpotter, RecordingLogger
+
+ORIGIN = "https://spot-on.example"
+
+
+class App:
+    def __init__(self):
+        self.live = FakeLive()
+        self.logger = RecordingLogger()
+        self.summary = AfterCall(summary="ok", checked=0, fixed=0, open=[], drafts=[])
+        s = settings.model_copy(update={"allowed_origin": ORIGIN})
+
+        async def after_call(call_id):
+            return self.summary
+
+        def deps(hub):
+            return CallDeps(spotter=FakeSpotter, checker=FakeChecker(),
+                            decider_factory=lambda clock: Decider(PACK, s, clock),
+                            logger=self.logger, after_call=after_call, live_factory=self.live,
+                            settings=s, vocab=PACK.vocab, hub=hub)
+
+        self.client = TestClient(create_app(s, deps))
+
+    def wait_finished(self):
+        deadline = time.monotonic() + 2
+        while not self.logger.finished and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return self.logger.finished
+
+
+@pytest.fixture
+def a():
+    app = App()
+    with app.client:  # one event loop (portal) shared by every socket, as in production
+        yield app
+
+
+def test_importing_main_is_offline():
+    import backend.main
+
+    assert backend.main.app is not None  # real deps are only built on the first call
+
+
+def test_healthz_and_cors(a):
+    r = a.client.get("/healthz", headers={"origin": ORIGIN})
+    assert r.json() == {"ok": True}
+    assert r.headers["access-control-allow-origin"] == ORIGIN
+    r = a.client.get("/healthz", headers={"origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in r.headers
+
+
+@pytest.mark.parametrize("path", ["/ws/call/c1", "/ws/manager/c1"])
+def test_websocket_rejects_foreign_origin(a, path):
+    with pytest.raises(WebSocketDisconnect) as e:
+        with a.client.websocket_connect(path, headers={"origin": "https://evil.example"}):
+            pass
+    assert e.value.code == 1008
+
+
+def test_call_end_message_ends_call_and_summary_reaches_manager(a):
+    with a.client.websocket_connect("/ws/manager/c1", headers={"origin": ORIGIN}) as mgr:
+        with a.client.websocket_connect("/ws/call/c1", headers={"origin": ORIGIN}) as ws:
+            ws.send_json(START)
+            assert ws.receive_json() == {"type": "status", "state": "live", "reason": None}
+            ws.send_bytes(b"\x00" + b"\x01" * 1280)
+            ws.send_bytes(b"\x01" + b"\x02" * 1280)
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline and not (
+                    a.live.sessions["rep"] and a.live.sessions["rep"][0].audio
+                    and a.live.sessions["customer"] and a.live.sessions["customer"][0].audio):
+                time.sleep(0.01)
+            ws.send_json({"type": "end"})
+            assert ws.receive_json() == {"type": "status", "state": "ended", "reason": "user"}
+            assert ws.receive_json()["type"] == "summary"
+        assert mgr.receive_json() == {"type": "summary",
+                                      "summary": a.summary.model_dump(by_alias=True)}
+    assert a.live.sessions["rep"][0].audio == [b"\x01" * 1280]
+    assert a.live.sessions["customer"][0].audio == [b"\x02" * 1280]
+    assert [(c, r) for c, r, _ in a.logger.finished] == [("c1", "user")]
+
+
+def test_socket_close_ends_call_as_disconnect(a):
+    with a.client.websocket_connect("/ws/call/c2") as ws:  # no Origin header: allowed
+        ws.send_json(START)
+        assert ws.receive_json()["state"] == "live"
+    assert [(c, r) for c, r, _ in a.wait_finished()] == [("c2", "disconnect")]
+    assert all(s.closed for side in ("rep", "customer") for s in a.live.sessions[side])
+
+
+def test_catalog_hint_lists_store_products():
+    products = [{"id": "p-1", "name": "Phone One"}, {"id": "p-2", "name": "Tab Two"}]
+    assert catalog_hint(products) == "Product ids: p-1 (Phone One), p-2 (Tab Two)."

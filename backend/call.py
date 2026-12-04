@@ -1,0 +1,354 @@
+"""CallSession: wires one call's pipeline inside a single asyncio.TaskGroup.
+
+transcribers (rep, customer) -> turn groupers -> spot -> check (max 4 at once) -> decider,
+with a decider ticker (manager alerts) and the per-call cap timer. Every event for the browser
+goes through one outbox/sender task so frames are written by a single writer, in order.
+"""
+import asyncio
+import logging
+import time
+from collections import deque
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from functools import partial
+from typing import Any, Protocol
+
+from agents.checker.agent import CallContext
+from backend.live_session import LiveTranscriber
+from backend.models import AfterCall, CheckResult, Turn
+from backend.turns import TurnGrouper
+from config.settings import settings as default_settings
+
+log = logging.getLogger(__name__)
+
+SIDES = ("rep", "customer")
+CHANNEL_SIDES = {0: "rep", 1: "customer"}  # 2 = ask audio in (Task 12); 3 = ask audio out
+MANAGER_EVENTS = frozenset({"alert", "note_update", "summary"})
+MAX_CHECKS = 4
+
+
+class CallLogger(Protocol):
+    def start_call(self, call_id: str, start_msg: dict) -> None: ...
+
+    def log_turn(self, call_id: str, turn: Turn) -> None: ...
+
+    def log_check(self, call_id: str, check: CheckResult, action: str,
+                  latency_ms: int | None, note_color: str | None) -> None: ...
+
+    def finish_call(self, call_id: str, ended_by: str, duration_s: float) -> Any: ...
+
+
+class NullLogger:
+    """Stand-in until Task 8's CallLogger."""
+
+    def start_call(self, call_id, start_msg): pass
+
+    def log_turn(self, call_id, turn): pass
+
+    def log_check(self, call_id, check, action, latency_ms, note_color): pass
+
+    def finish_call(self, call_id, ended_by, duration_s): pass
+
+
+class ManagerHub:
+    """In-process pub/sub keyed by call_id, plus a registry of live sessions."""
+
+    def __init__(self):
+        self._subs: dict[str, set[asyncio.Queue]] = {}
+        self._sessions: dict[str, "CallSession"] = {}
+
+    def subscribe(self, call_id: str) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue()
+        self._subs.setdefault(call_id, set()).add(q)
+        return q
+
+    def unsubscribe(self, call_id: str, q: asyncio.Queue) -> None:
+        subs = self._subs.get(call_id)
+        if subs is not None:
+            subs.discard(q)
+            if not subs:
+                del self._subs[call_id]
+
+    def publish(self, call_id: str, event: dict) -> None:
+        for q in self._subs.get(call_id, ()):
+            q.put_nowait(event)
+
+    def register(self, call_id: str, session: "CallSession") -> None:
+        self._sessions[call_id] = session
+
+    def unregister(self, call_id: str, session: "CallSession") -> None:
+        if self._sessions.get(call_id) is session:
+            del self._sessions[call_id]
+
+    def session(self, call_id: str) -> "CallSession | None":
+        return self._sessions.get(call_id)
+
+
+@dataclass
+class CallDeps:
+    spotter: Callable[[], Any]  # factory: one Spotter per call (it numbers statement ids)
+    checker: Any  # async check(stmt, CallContext) -> CheckResult; shared across calls
+    decider_factory: Callable[[Callable[[], float]], Any]  # clock -> Decider
+    live_factory: Callable[[str], Callable]  # side -> connect(model=, config=) async CM
+    logger: CallLogger = field(default_factory=NullLogger)
+    after_call: Callable[[str], Awaitable[AfterCall | None]] | None = None  # Task 13 hook
+    settings: Any = field(default_factory=lambda: default_settings)
+    vocab: list[str] = field(default_factory=list)
+    hub: ManagerHub = field(default_factory=ManagerHub)
+
+
+class CallSession:
+    def __init__(self, call_id: str, start_msg: dict,
+                 send_json: Callable[[dict], Awaitable[None]],
+                 send_bytes: Callable[[bytes], Awaitable[None]], deps: CallDeps, *,
+                 clock: Callable[[], float] = time.time,
+                 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+                 poll_s: float = 0.05, tick_s: float = 0.25):
+        self.call_id = call_id
+        self.start_msg = start_msg
+        self.send_json = send_json
+        self.send_bytes = send_bytes  # only ask-mode audio (channel 3, Task 12) ever uses it
+        self.deps = deps
+        self.settings = deps.settings
+        self.clock = clock
+        self._sleep = sleep
+        self._poll_s = poll_s
+        self._tick_s = tick_s
+
+        self.customer_id: str | None = start_msg.get("customer_id")
+        self.lang: str = start_msg.get("lang") or "en"
+        self.product_in_focus: str | None = None
+        self.history: deque[Turn] = deque(maxlen=self.settings.context_turns)
+
+        self._spotter = deps.spotter()
+        self._decider = deps.decider_factory(clock)
+        self._logged_rows = 0
+        self._groupers = {s: TurnGrouper(s, self.settings.turn_silence_ms, clock) for s in SIDES}
+        self._transcribers = {
+            s: LiveTranscriber(s, self.settings, deps.vocab,
+                               on_text=partial(self._on_text, s),
+                               on_turn_complete=partial(self._on_turn_complete, s),
+                               on_status=partial(self._on_live_status, s),
+                               connect=deps.live_factory(s), sleep=sleep)
+            for s in SIDES}
+        self._closed_at: dict[str, float] = {}
+        self._turns: asyncio.Queue[Turn] = asyncio.Queue()
+        self._outbox: asyncio.Queue[dict] = asyncio.Queue()
+        self._check_slots = asyncio.Semaphore(MAX_CHECKS)
+        self._tasks: set[asyncio.Task] = set()
+        self._tg: asyncio.TaskGroup | None = None
+        self._t0: float | None = None
+        self._ended = False
+        self._end_done = asyncio.Event()
+
+    @property
+    def ended(self) -> bool:
+        return self._ended
+
+    # ------------------------------------------------------------------ lifecycle
+    async def run(self) -> None:
+        if self._ended:
+            return
+        self._t0 = self.clock()
+        self._safe_log("start_call", self.call_id, self.start_msg)
+        self._emit({"type": "status", "state": "live", "reason": None})
+        failed = False
+        try:
+            async with asyncio.TaskGroup() as tg:
+                self._tg = tg
+                self._spawn(self._send_loop())
+                for side in SIDES:
+                    self._spawn(self._transcribers[side].run())
+                    self._spawn(self._poll_loop(side))
+                self._spawn(self._turn_worker())
+                self._spawn(self._tick_loop())
+                self._spawn(self._cap_timer())
+        except Exception:  # an ExceptionGroup from a crashed child
+            log.exception("call %s crashed", self.call_id)
+            failed = True
+        finally:
+            self._tg = None
+            # ends the call if nothing else did; otherwise waits until end() has fully finished
+            await self.end("error" if failed else "cancelled")
+
+    async def end(self, reason: str) -> None:
+        """Stop everything exactly once; safe to call from inside or outside the TaskGroup.
+
+        A repeated call waits until the first one has finished (ended + summary sent)."""
+        if self._ended:
+            await self._end_done.wait()
+            return
+        self._ended = True
+        try:
+            await self._shutdown(reason)
+        finally:
+            self._end_done.set()
+
+    async def _shutdown(self, reason: str) -> None:
+        try:
+            for tr in self._transcribers.values():
+                await tr.close()
+            me = asyncio.current_task()
+            others = [t for t in list(self._tasks) if t is not me]
+            for t in others:
+                t.cancel()
+            if others:
+                await asyncio.wait(others)
+        finally:
+            duration = self.clock() - self._t0 if self._t0 is not None else 0.0
+            self._safe_log("finish_call", self.call_id, ended_by=reason, duration_s=duration)
+        while not self._outbox.empty():  # events queued before the sender was cancelled
+            await self._safe_send(self._outbox.get_nowait())
+        await self._safe_send({"type": "status", "state": "ended", "reason": reason})
+        if self.deps.after_call is not None:
+            try:
+                summary = await self.deps.after_call(self.call_id)
+            except Exception:
+                log.exception("after-call failed for %s", self.call_id)
+                summary = None
+            if summary is not None:
+                ev = {"type": "summary", "summary": summary.model_dump(by_alias=True)}
+                self.deps.hub.publish(self.call_id, ev)
+                await self._safe_send(ev)
+
+    # ------------------------------------------------------------------ inputs
+    async def on_audio(self, channel: int, pcm: bytes) -> None:
+        if self._ended:
+            return
+        side = CHANNEL_SIDES.get(channel)
+        if side is None:  # ask audio (channel 2) arrives with Task 12; anything else is invalid
+            return
+        await self._transcribers[side].send(pcm)
+
+    async def on_control(self, msg: dict) -> None:
+        if self._ended:
+            return
+        kind = msg.get("type")
+        if kind == "end":
+            await self.end("user")
+        elif kind == "mark_seen":
+            for ev in self._decider.mark_seen(str(msg.get("note_id"))):
+                self._emit(ev)
+        # ask_start / ask_end: Task 12
+
+    # ------------------------------------------------------------------ transcriber callbacks
+    def _on_text(self, side: str, text: str) -> None:
+        g = self._groupers[side]
+        turn_id = g.next_turn_id
+        g.feed(text)
+        if text.strip():
+            self._emit({"type": "transcript", "side": side, "turn_id": turn_id,
+                        "text": text.strip(), "final": False})
+
+    def _on_turn_complete(self, side: str) -> None:
+        turn = self._groupers[side].turn_complete()
+        if turn is not None:
+            self._close_turn(turn)
+
+    def _on_live_status(self, side: str, state: str) -> None:
+        self._emit({"type": "status", "state": state, "reason": side})
+
+    def _close_turn(self, turn: Turn) -> None:
+        self._closed_at[turn.id] = self.clock()
+        self._emit({"type": "transcript", "side": turn.side, "turn_id": turn.id,
+                    "text": turn.text, "final": True})
+        self._emit({"type": "turn_closed", "side": turn.side, "turn_id": turn.id})
+        self._turns.put_nowait(turn)
+
+    # ------------------------------------------------------------------ tasks
+    async def _send_loop(self) -> None:
+        while True:
+            await self._safe_send(await self._outbox.get())
+
+    async def _poll_loop(self, side: str) -> None:
+        g = self._groupers[side]
+        while True:
+            turn = g.poll()
+            if turn is not None:
+                self._close_turn(turn)
+            await self._sleep(self._poll_s)
+
+    async def _tick_loop(self) -> None:
+        while True:
+            for ev in self._decider.tick():
+                self._emit(ev)
+            await self._sleep(self._tick_s)
+
+    async def _cap_timer(self) -> None:
+        while self.clock() - self._t0 < self.settings.call_cap_s:
+            await self._sleep(self._tick_s)
+        await self.end("cap")
+
+    async def _turn_worker(self) -> None:
+        while True:
+            turn = await self._turns.get()
+            try:
+                await self._handle_turn(turn)
+            except Exception:  # one bad turn must not end the call
+                log.exception("turn %s failed in call %s", turn.id, self.call_id)
+
+    async def _handle_turn(self, turn: Turn) -> None:
+        res = await self._spotter.spot(turn, list(self.history), self.customer_id)
+        t_spotted = self.clock()
+        if res.needs_more_context and not res.statements and turn.joins < self.settings.max_joins:
+            self._groupers[turn.side].hold(turn)  # prefixed to this side's next turn
+            self._closed_at.pop(turn.id, None)
+            return
+        self.history.append(turn)
+        self._safe_log("log_turn", self.call_id, turn)
+        for stmt in res.statements:
+            pid = stmt.details.get("product_id")
+            if pid:
+                self.product_in_focus = pid
+            ctx = CallContext(customer_id=self.customer_id,
+                              product_in_focus=self.product_in_focus, lang=self.lang)
+            timings = {"turn_closed": self._closed_at.pop(turn.id, t_spotted),
+                       "spotted": t_spotted}
+            self._spawn(self._check(stmt, ctx, timings))
+
+    async def _check(self, stmt, ctx: CallContext, timings: dict[str, float]) -> None:
+        async with self._check_slots:
+            try:
+                result = await self.deps.checker.check(stmt, ctx)
+            except Exception:
+                log.exception("check %s failed in call %s", stmt.id, self.call_id)
+                return
+        timings["checked"] = self.clock()
+        events = self._decider.on_result(result, stmt.t_spoken_end)
+        rows = self._decider.log_rows[self._logged_rows:]
+        self._logged_rows = len(self._decider.log_rows)
+        for row in rows:
+            self._safe_log("log_check", self.call_id, result, row["action"],
+                           row["latency_ms"], row["note_color"])
+        for ev in events:
+            if ev["type"] == "note":
+                timings["pushed"] = self.clock()
+                self._decider.notes[ev["note"]["id"]].timings = dict(timings)
+                ev["note"]["timings"] = dict(timings)
+            self._emit(ev)
+
+    # ------------------------------------------------------------------ helpers
+    def _spawn(self, coro) -> None:
+        if self._tg is None or self._ended:
+            coro.close()
+            return
+        task = self._tg.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _emit(self, event: dict) -> None:
+        self._outbox.put_nowait(event)
+        if event["type"] in MANAGER_EVENTS:
+            self.deps.hub.publish(self.call_id, event)
+
+    async def _safe_send(self, event: dict) -> None:
+        try:
+            await self.send_json(event)
+        except Exception as e:  # socket already gone: the call still finishes cleanly
+            log.debug("send failed for %s: %r", self.call_id, e)
+
+    def _safe_log(self, method: str, *args, **kwargs) -> None:
+        try:
+            getattr(self.deps.logger, method)(*args, **kwargs)
+        except Exception:
+            log.exception("logger.%s failed for %s", method, self.call_id)

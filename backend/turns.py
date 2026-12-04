@@ -22,6 +22,14 @@ class TurnGrouper:
         self._held: Turn | None = None
         self._n = 0
 
+    @property
+    def next_turn_id(self) -> str:
+        """Id the currently open turn will get when it closes (for live transcript events)."""
+        return self._turn_id(self._n + 1)
+
+    def _turn_id(self, n: int) -> str:
+        return f"{self.side}-t-{n:03d}"
+
     def feed(self, text_fragment: str) -> None:
         text = text_fragment.strip()
         if not text:
@@ -58,5 +66,5 @@ class TurnGrouper:
             self._held = None
         self._parts = []
         self._n += 1
-        return Turn(id=f"{self.side}-t-{self._n:03d}", side=self.side, text=text,
+        return Turn(id=self._turn_id(self._n), side=self.side, text=text,
                     t_start=t_start, t_end=self._t_last, joins=joins)

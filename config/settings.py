@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     use_vertex: bool = Field(True, validation_alias=AliasChoices("GOOGLE_GENAI_USE_VERTEXAI", "use_vertex"))
     vais_datastore_id: str = ""
     bq_dataset: str = "spot_on"
+    pack: str = "electronics"  # config/packs/<pack>.yaml: keeps domain names out of backend/
 
     turn_silence_ms: int = 700
     max_joins: int = 2

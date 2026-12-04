@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -92,14 +93,22 @@ async def _pump(ws: WebSocket, session: CallSession) -> None:
 
 def create_app(settings=default_settings,
                deps_factory: Callable[[ManagerHub], CallDeps] | None = None) -> FastAPI:
-    app = FastAPI(title="Spot On")
+    built: list[CallDeps] = []
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        flush = getattr(built[0].logger, "flush", None) if built else None
+        if flush is not None:  # let queued log writes finish, bounded
+            await asyncio.to_thread(flush, 5.0)
+
+    app = FastAPI(title="Spot On", lifespan=lifespan)
     origins = [settings.allowed_origin] if settings.allowed_origin else []
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"],
                        allow_headers=["*"])
     hub = ManagerHub()
     app.state.hub = hub
     factory = deps_factory or (lambda h: build_deps(settings, h))
-    built: list[CallDeps] = []
 
     def get_deps() -> CallDeps:
         if not built:

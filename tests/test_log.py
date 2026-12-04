@@ -65,7 +65,9 @@ def test_text_present_for_test_and_replay(source):
 def test_statement_row_columns():
     lg, _, bq = make()
     lg.start_call("c1", start("test"))
-    lg.log_check("c1", check(), "note", 1200, "red", stage_ms={"spot": 10})
+    lg.log_check("c1", check(), "note", 1200, "red",
+                 stage_ms={"spoken_end": 100.0, "turn_closed": 100.4, "spotted": 100.9,
+                           "checked": 101.9, "pushed": 102.0})
     lg.flush()
     row = bq.rows["statements"][0]
     assert set(row) == {c[0] for c in STATEMENTS_COLUMNS}
@@ -75,7 +77,9 @@ def test_statement_row_columns():
     assert row["result"] == "WRONG" and row["confidence"] == 0.9
     assert row["seriousness"] == "HIGH" and row["action"] == "note"
     assert row["note_color"] == "red" and row["fixed"] is False and row["latency_ms"] == 1200
-    assert json.loads(row["stage_ms"]) == {"spot": 10}
+    assert json.loads(row["stage_ms"]) == {"turn": 400, "spot": 500, "check": 1000, "push": 100}
+    assert row["statement_id"] == "s-0001" and row["fixed_ids"] is None
+    assert row["note_created_at"] is not None and row["fixed_at"] is None
     assert isinstance(row["ts"], str)
 
 
@@ -95,7 +99,7 @@ def test_finish_counts():
     lg.log_check("c1", check(1), "note", 1000, "red")
     lg.log_check("c1", check(2), "note", 900, "yellow")
     lg.log_check("c1", check(3), "quiet", None, None)
-    lg.log_check("c1", check(4, result="CORRECT"), "fixed", None, None)
+    lg.log_check("c1", check(4, result="CORRECT"), "fixed", None, None, fixed_ids=["s-0001"])
     lg.log_check("c1", check(5), "deduped", None, None)
     lg.log_alert("c1", "s-0001")
     rec = lg.finish_call("c1", "user", 42.5)
@@ -216,3 +220,95 @@ def test_make_bq_insert_is_lazy_and_reports_errors(monkeypatch):
     assert created == ["proj"]
     with pytest.raises(RuntimeError):
         ins("statements", [{"bad": 1}])
+
+
+@pytest.mark.parametrize("source", [None, "Talk", "LIVE", "talk", "live", "weird", ""])
+def test_unknown_or_private_source_fails_closed(source):
+    lg, _, bq = make()
+    msg = start() if source is None else start(source)
+    if source is None:
+        del msg["source"]
+    lg.start_call("c1", msg)
+    lg.log_check("c1", check(), "note", 1, "red")
+    lg.flush()
+    assert bq.rows["statements"][0]["text"] is None
+
+
+def test_log_check_without_start_call_has_null_text():
+    lg, _, bq = make()
+    lg.log_check("nope", check(), "note", 1, "red")
+    lg.flush()
+    assert bq.rows["statements"][0]["text"] is None
+
+
+def test_source_is_normalised():
+    lg, _, bq = make()
+    lg.start_call("c1", start(" Replay "))
+    lg.log_check("c1", check(), "note", 1, "red")
+    lg.flush()
+    row = bq.rows["statements"][0]
+    assert row["source"] == "replay" and row["text"] == "The Nova X 5G is 39,999"
+
+
+def test_stage_ms_converts_real_stamps_and_fills_latency():
+    lg, _, bq = make()
+    lg.start_call("c1", start("test"))
+    stamps = {"spoken_end": 10.0, "turn_closed": 10.25, "spotted": 10.75, "checked": 12.0,
+              "pushed": 12.125}
+    lg.log_check("c1", check(), "note", None, "red", stage_ms=stamps)
+    lg.log_check("c1", check(2), "quiet", None, None,
+                 stage_ms={"spoken_end": 1.0, "checked": 2.0})  # partial stamps
+    lg.log_check("c1", check(3), "note", 777, "red", stage_ms=stamps)
+    lg.flush()
+    a, b, c = bq.rows["statements"]
+    assert json.loads(a["stage_ms"]) == {"turn": 250, "spot": 500, "check": 1250, "push": 125}
+    assert a["latency_ms"] == 2125
+    assert b["stage_ms"] is None
+    assert b["latency_ms"] is None
+    assert c["latency_ms"] == 777  # an existing latency is kept
+
+
+def test_one_fixing_check_fixing_two_notes_counts_two():
+    lg, _, bq = make()
+    lg.start_call("c1", start("test"))
+    lg.log_check("c1", check(1), "note", 1, "red")
+    lg.log_check("c1", check(2), "note", 1, "yellow")
+    lg.log_check("c1", check(3, result="CORRECT"), "fixed", None, None,
+                 fixed_ids=["s-0001", "s-0002"])
+    rec = lg.finish_call("c1", "user", 1.0)
+    lg.flush()
+    assert rec.fixed == 2 and rec.notes == 2
+    assert bq.rows["calls"][0]["fixed"] == 2
+    fix = bq.rows["statements"][2]
+    assert json.loads(fix["fixed_ids"]) == ["s-0001", "s-0002"]
+    assert fix["fixed_at"] is not None and fix["statement_id"] == "s-0003"
+    assert [r["statement_id"] for r in bq.rows["statements"]] == ["s-0001", "s-0002", "s-0003"]
+
+
+def test_same_note_fixed_twice_counts_once():
+    lg, _, _ = make()
+    lg.start_call("c1", start("test"))
+    lg.log_check("c1", check(3, result="CORRECT"), "fixed", None, None, fixed_ids=["s-0001"])
+    lg.log_check("c1", check(4, result="CORRECT"), "fixed", None, None, fixed_ids=["s-0001"])
+    assert lg.finish_call("c1", "user", 1.0).fixed == 1
+
+
+def test_futures_pruned_and_call_state_evicted():
+    lg, _, _ = make()
+    for i in range(5):
+        lg.start_call(f"c{i}", start("test"))
+        lg.log_check(f"c{i}", check(), "note", 1, "red")
+        lg.finish_call(f"c{i}", "user", 1.0)
+    lg.flush()
+    time.sleep(0.05)
+    assert lg._calls == {}
+    assert len(lg._futures) == 0
+    again = lg.finish_call("c3", "disconnect", 9.0)  # cached record, no new write
+    assert again.ended_by == "user" and again.notes == 1
+
+
+def test_record_cache_is_bounded():
+    lg, _, _ = make()
+    for i in range(80):
+        lg.finish_call(f"c{i}", "user", 1.0)
+    assert len(lg._records) == 50

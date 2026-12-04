@@ -2,6 +2,7 @@
 
 STATEMENTS_COLUMNS = [
     ("call_id", "STRING", "REQUIRED"),
+    ("statement_id", "STRING", "NULLABLE"),  # the check id: joins fixed_ids to note rows
     ("ts", "TIMESTAMP", "REQUIRED"),
     ("source", "STRING", "NULLABLE"),  # test|replay|talk|live
     ("lang", "STRING", "NULLABLE"),
@@ -19,6 +20,9 @@ STATEMENTS_COLUMNS = [
     ("latency_ms", "INTEGER", "NULLABLE"),
     ("stage_ms", "JSON", "NULLABLE"),
     ("source_record", "STRING", "NULLABLE"),
+    ("fixed_ids", "JSON", "NULLABLE"),  # JSON array of note ids this fixing check fixed
+    ("note_created_at", "TIMESTAMP", "NULLABLE"),  # note rows: when the note was raised
+    ("fixed_at", "TIMESTAMP", "NULLABLE"),  # fix rows: when the notes were fixed
 ]
 
 CALLS_COLUMNS = [

@@ -102,3 +102,15 @@ def test_socket_close_ends_call_as_disconnect(a):
 def test_catalog_hint_lists_store_products():
     products = [{"id": "p-1", "name": "Phone One"}, {"id": "p-2", "name": "Tab Two"}]
     assert catalog_hint(products) == "Product ids: p-1 (Phone One), p-2 (Tab Two)."
+
+
+def test_shutdown_flushes_logger():
+    app = App()
+    flushed = []
+    app.logger.flush = lambda timeout=10.0: flushed.append(timeout)
+    with app.client as c:
+        with c.websocket_connect("/ws/call/c1", headers={"origin": ORIGIN}) as ws:
+            ws.send_text('{"type": "start"}')
+            ws.send_text('{"type": "end"}')
+            app.wait_finished()
+    assert flushed == [5.0]

@@ -151,7 +151,7 @@ class FakeChecker:
 class RecordingLogger:
     def __init__(self):
         self.started, self.turns, self.checks, self.finished = [], [], [], []
-        self.stages, self.alerts = [], []
+        self.stages, self.alerts, self.fixed_ids = [], [], []
 
     def start_call(self, call_id, start_msg):
         self.started.append((call_id, start_msg))
@@ -159,7 +159,9 @@ class RecordingLogger:
     def log_turn(self, call_id, turn):
         self.turns.append((call_id, turn))
 
-    def log_check(self, call_id, check, action, latency_ms, note_color, stage_ms=None):
+    def log_check(self, call_id, check, action, latency_ms, note_color, stage_ms=None,
+                  fixed_ids=None):
+        self.fixed_ids.append(fixed_ids)
         self.checks.append((call_id, check.id, action, note_color))
         self.stages.append(stage_ms)
 
@@ -239,7 +241,7 @@ async def test_wrong_price_produces_red_note_event():
     assert note["color"] == "red" and note["status"] == "open"
     assert note["check"]["type"] == "PRICE" and note["check"]["result"] == "WRONG"
     assert note["check"]["sources"][0]["from"] == "products"  # by_alias dump
-    assert set(note["timings"]) == {"turn_closed", "spotted", "checked", "pushed"}
+    assert set(note["timings"]) == {"spoken_end", "turn_closed", "spotted", "checked", "pushed"}
 
     # transcript fragments carry the turn id they close into, then a final + turn_closed
     frags = [e for e in h.events("transcript") if not e["final"]]
@@ -256,7 +258,8 @@ async def test_wrong_price_produces_red_note_event():
     stmt, ctx = h.checker.calls[0]
     assert ctx == CallContext(customer_id="CUS-001", product_in_focus="nova-x-5g", lang="en")
     assert h.logger.checks == [("call-1", "s-0001", "note", "red")]
-    assert set(h.logger.stages[0]) >= {"turn_closed", "spotted", "checked"}  # timings passed through
+    # note rows carry all stamps the logger needs for turn / spot / check / push
+    assert set(h.logger.stages[0]) >= {"spoken_end", "turn_closed", "spotted", "checked", "pushed"}
     assert [t.id for _, t in h.logger.turns] == ["rep-t-001"]
     # live config: silent transcriber, model from settings, vocab from pack
     side, model, config = h.live.connects[0]

@@ -35,7 +35,8 @@ class CallLoggerProtocol(Protocol):
 
     def log_check(self, call_id: str, check: CheckResult, action: str,
                   latency_ms: int | None, note_color: str | None,
-                  stage_ms: dict | None = None) -> None: ...
+                  stage_ms: dict | None = None,
+                  fixed_ids: list[str] | None = None) -> None: ...
 
     def log_alert(self, call_id: str, note_id: str) -> None: ...
 
@@ -49,7 +50,8 @@ class NullLogger:
 
     def log_turn(self, call_id, turn): pass
 
-    def log_check(self, call_id, check, action, latency_ms, note_color, stage_ms=None): pass
+    def log_check(self, call_id, check, action, latency_ms, note_color, stage_ms=None,
+                  fixed_ids=None): pass
 
     def log_alert(self, call_id, note_id): pass
 
@@ -352,16 +354,21 @@ class CallSession:
             log.exception("deciding %s failed in call %s", stmt.id, self.call_id)
 
     def _decide(self, result: CheckResult, stmt, timings: dict[str, float]) -> None:
+        timings["spoken_end"] = stmt.t_spoken_end
         timings["checked"] = self.clock()
         events = self._decider.on_result(result, stmt.t_spoken_end)
         rows = self._decider.log_rows[self._logged_rows:]
         self._logged_rows = len(self._decider.log_rows)
+        fixed_ids = [e["note_id"] for e in events
+                     if e["type"] == "note_update" and e.get("status") == "fixed"]
+        if any(ev["type"] == "note" for ev in events):
+            timings["pushed"] = self.clock()  # stamped before logging so the row carries it
         for row in rows:
             self._safe_log("log_check", self.call_id, result, row["action"],
-                           row["latency_ms"], row["note_color"], stage_ms=dict(timings))
+                           row["latency_ms"], row["note_color"], stage_ms=dict(timings),
+                           fixed_ids=fixed_ids if row["action"] == "fixed" else None)
         for ev in events:
             if ev["type"] == "note":
-                timings["pushed"] = self.clock()
                 self._decider.notes[ev["note"]["id"]].timings = dict(timings)
                 ev["note"]["timings"] = dict(timings)
             self._emit(ev)

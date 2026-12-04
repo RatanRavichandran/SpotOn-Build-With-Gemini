@@ -8,6 +8,7 @@ in Firestore.
 import json
 import logging
 from collections.abc import Callable
+from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -21,12 +22,15 @@ from scripts.bq_schema import CALLS_COLUMNS, STATEMENTS_COLUMNS
 
 log = logging.getLogger(__name__)
 
-PRIVATE_SOURCES = frozenset({"talk", "live"})
+# Allowlist (fail closed): only these sources may put statement text into BigQuery. Anything
+# else (talk, live, missing, unknown) gets NULL text.
+PUBLIC_SOURCES = frozenset({"test", "replay"})
+MAX_RECORDS = 50
 STATEMENT_KEYS = [c[0] for c in STATEMENTS_COLUMNS]
 CALL_KEYS = [c[0] for c in CALLS_COLUMNS]
 # adjacent pipeline timestamps -> stage names (epoch seconds from CallSession)
-_STAGES = (("turn_closed", "spotted", "spot"), ("spotted", "checked", "check"),
-           ("checked", "pushed", "push"))
+_STAGES = (("spoken_end", "turn_closed", "turn"), ("turn_closed", "spotted", "spot"),
+           ("spotted", "checked", "check"), ("checked", "pushed", "push"))
 
 
 class CallRecord(BaseModel):
@@ -55,24 +59,20 @@ class _Call:
     notes: int = 0
     fixed: int = 0
     alerts: int = 0
-    record: CallRecord | None = None
+    fixed_note_ids: set[str] = field(default_factory=set)
+    note_created: dict[str, str] = field(default_factory=dict)
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _stage_ms(timings: dict | None) -> str | None:
-    """JSON of per-stage durations in ms; keys that are not known pipeline stamps pass through."""
+def _stages(timings: dict | None) -> dict[str, int]:
+    """Per-stage durations in ms from the pipeline's epoch-second stamps (only complete pairs)."""
     if not timings:
-        return None
-    out: dict[str, Any] = {}
-    for a, b, name in _STAGES:
-        if a in timings and b in timings:
-            out[name] = round((timings[b] - timings[a]) * 1000)
-    if not out:
-        out = dict(timings)
-    return json.dumps(out)
+        return {}
+    return {name: round((timings[b] - timings[a]) * 1000)
+            for a, b, name in _STAGES if a in timings and b in timings}
 
 
 class CallLogger:
@@ -84,11 +84,13 @@ class CallLogger:
         self._bq_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="bq-log")
         self._fs_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fs-log")
         self._futures: list[Future] = []
+        self._records: OrderedDict[str, CallRecord] = OrderedDict()
 
     # ------------------------------------------------------------------ public API
     def start_call(self, call_id: str, start_msg: dict) -> None:
         c = self._get(call_id)
-        c.source = start_msg.get("source")
+        src = start_msg.get("source")
+        c.source = src.strip().lower() if isinstance(src, str) else None
         c.lang = start_msg.get("lang")
         c.noise = start_msg.get("noise")
         self._write_doc(c, "live")
@@ -98,22 +100,32 @@ class CallLogger:
 
     def log_check(self, call_id: str, check: CheckResult, action: str,
                   latency_ms: int | None, note_color: str | None,
-                  stage_ms: dict | None = None) -> None:
+                  stage_ms: dict | None = None, fixed_ids: list[str] | None = None) -> None:
         c = self._get(call_id)
+        now = _now()
         c.checked += 1
         c.notes += action == "note"
-        c.fixed += action == "fixed"
+        if action == "note":
+            c.note_created[check.id] = now
+        if action == "fixed":
+            c.fixed_note_ids.update(fixed_ids or [])
+        stages = _stages(stage_ms)
+        if latency_ms is None and len(stages) == len(_STAGES):
+            latency_ms = sum(stages.values())  # spoken_end -> pushed
         src = check.sources[0] if check.sources else None
         row = {
-            "call_id": call_id, "ts": _now(), "source": c.source, "lang": c.lang,
-            "noise": c.noise, "speaker": check.speaker, "type": check.type,
+            "call_id": call_id, "statement_id": check.id, "ts": now, "source": c.source,
+            "lang": c.lang, "noise": c.noise, "speaker": check.speaker, "type": check.type,
             "product_id": check.details.get("product_id"),
-            "text": None if c.source in PRIVATE_SOURCES else check.text,
+            "text": check.text if c.source in PUBLIC_SOURCES else None,
             "result": check.result, "confidence": check.confidence,
             "seriousness": check.seriousness, "action": action, "note_color": note_color,
             "fixed": action == "fixed", "latency_ms": latency_ms,
-            "stage_ms": _stage_ms(stage_ms),
+            "stage_ms": json.dumps(stages) if stages else None,
             "source_record": f"{src.from_}/{src.record}" if src else None,
+            "fixed_ids": json.dumps(list(fixed_ids)) if action == "fixed" and fixed_ids else None,
+            "note_created_at": now if action == "note" else None,
+            "fixed_at": now if action == "fixed" else None,
         }
         self._insert("statements", [row])
 
@@ -121,21 +133,25 @@ class CallLogger:
         self._get(call_id).alerts += 1
 
     def finish_call(self, call_id: str, ended_by: str, duration_s: float) -> CallRecord:
+        done = self._records.get(call_id)
+        if done is not None:  # idempotent
+            return done
         c = self._get(call_id)
-        if c.record is not None:  # idempotent
-            return c.record
-        c.record = CallRecord(
+        rec = CallRecord(
             call_id=call_id, ts=c.ts, source=c.source, lang=c.lang, noise=c.noise,
-            duration_s=duration_s, checked=c.checked, notes=c.notes, fixed=c.fixed,
-            alerts=c.alerts, ended_by=ended_by)
-        self._insert("calls", [{k: getattr(c.record, k) for k in CALL_KEYS}])
-        self._write_doc(c, "ended")
-        return c.record
+            duration_s=duration_s, checked=c.checked, notes=c.notes,
+            fixed=len(c.fixed_note_ids), alerts=c.alerts, ended_by=ended_by)
+        self._insert("calls", [{k: getattr(rec, k) for k in CALL_KEYS}])
+        self._write_doc(c, "ended", rec)
+        self._records[call_id] = rec
+        while len(self._records) > MAX_RECORDS:
+            self._records.popitem(last=False)
+        del self._calls[call_id]  # writes are queued with copies; free the transcript
+        return rec
 
     def flush(self, timeout: float = 10.0) -> None:
         """Wait for queued background writes (shutdown and tests)."""
         wait(list(self._futures), timeout=timeout)
-        self._futures = [f for f in self._futures if not f.done()]
 
     # ------------------------------------------------------------------ internals
     def _get(self, call_id: str) -> _Call:
@@ -144,15 +160,22 @@ class CallLogger:
             c = self._calls[call_id] = _Call(call_id, _now())
         return c
 
-    def _write_doc(self, c: _Call, status: str) -> None:
+    def _forget(self, fut: Future) -> None:
+        try:
+            self._futures.remove(fut)
+        except ValueError:
+            pass
+
+    def _write_doc(self, c: _Call, status: str, rec: CallRecord | None = None) -> None:
         doc: dict[str, Any] = {
             "call_id": c.call_id, "ts": c.ts, "source": c.source, "lang": c.lang,
             "noise": c.noise, "status": status, "transcript": list(c.turns),
-            "checked": c.checked, "notes": c.notes, "fixed": c.fixed, "alerts": c.alerts,
+            "checked": c.checked, "notes": c.notes, "fixed": len(c.fixed_note_ids),
+            "alerts": c.alerts,
         }
-        if c.record is not None:
-            doc["duration_s"] = c.record.duration_s
-            doc["ended_by"] = c.record.ended_by
+        if rec is not None:
+            doc["duration_s"] = rec.duration_s
+            doc["ended_by"] = rec.ended_by
         self._submit(self._fs_pool, "firestore write", self.store.put, "calls", c.call_id, doc)
 
     def _insert(self, table: str, rows: list[dict]) -> None:
@@ -166,7 +189,9 @@ class CallLogger:
                 log.exception("%s failed", what)
 
         try:
-            self._futures.append(pool.submit(run))
+            fut = pool.submit(run)
+            self._futures.append(fut)
+            fut.add_done_callback(self._forget)
         except RuntimeError:  # pool shut down
             log.warning("%s dropped: logger closed", what)
 

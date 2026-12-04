@@ -88,7 +88,8 @@ def make_tools(store: DataStore, search: Callable[[str], list[dict]],
         p = _resolve_product(product_id)
         if p is None:
             return _not_found("products", product_id)
-        ct, bk = card_type.strip().lower(), bank.strip().lower()
+        ct = card_type.strip().lower().removesuffix(" card").strip()
+        bk = bank.strip().lower()
         offers = []
         for o in store.query("offers"):
             reasons = []
@@ -100,7 +101,19 @@ def make_tools(store: DataStore, search: Callable[[str], list[dict]],
                 reasons.append(f"requires a {o['card_type']} card, not {ct}")
             if bk and o["banks"] and not any(b.lower() in bk for b in o["banks"]):
                 reasons.append(f"only for banks: {', '.join(o['banks'])}")
-            offers.append({**o, "eligible": not reasons, "reason": "; ".join(reasons)})
+            unverified = False
+            if not reasons:
+                missing = (o["card_type"] != "any" and not ct) or (o["banks"] and not bk)
+                if missing:
+                    unverified = True
+                    need = f"{o['card_type']} card" if o["card_type"] != "any" else "card"
+                    if o["banks"]:
+                        need += " from " + "/".join(o["banks"])
+                    reasons.append(f"requires {need}; card/bank not provided")
+            offer = {**o, "eligible": not reasons, "reason": "; ".join(reasons)}
+            if unverified:
+                offer["eligibility_unverified"] = True
+            offers.append(offer)
         return {"found": True, "product": p["name"], "price": p["price"], "offers": offers,
                 "source": _src("products", p["id"])}
 

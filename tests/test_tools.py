@@ -112,3 +112,19 @@ def test_tools_do_not_mutate_store(seed):
     fns["get_customer"]("CUS-001")
     after = {c: seed.query(c) for c in before}
     assert before == after
+
+
+def test_offer_unverified_without_card(tools):
+    r = tools["get_price_and_offers"]("nova-x-5g")
+    off12 = next(o for o in r["offers"] if o["id"] == "OFF-12")
+    assert off12["eligibility_unverified"] is True
+    assert off12["eligible"] is False and "not provided" in off12["reason"]
+    off14 = next(o for o in r["offers"] if o["id"] == "OFF-14")
+    assert off14["eligible"] is True and "eligibility_unverified" not in off14
+
+
+def test_offer_verified_credit_hdfc(tools):
+    r = tools["get_price_and_offers"]("nova-x-5g", card_type="Credit Card", bank="HDFC")
+    off12 = next(o for o in r["offers"] if o["id"] == "OFF-12")
+    assert off12["eligible"] is True and off12["reason"] == ""
+    assert "eligibility_unverified" not in off12

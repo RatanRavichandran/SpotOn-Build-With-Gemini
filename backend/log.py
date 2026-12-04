@@ -5,6 +5,7 @@ DataStore. Both run on background threads and never raise into the call. Privacy
 calls (a judge's own speech) the BigQuery `text` column is always NULL; the transcript lives only
 in Firestore.
 """
+import asyncio
 import json
 import logging
 from collections.abc import Callable
@@ -83,7 +84,7 @@ class CallLogger:
         self._bq_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="bq-log")
         self._fs_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fs-log")
         self._futures: list[Future] = []
-        self._records: OrderedDict[str, CallRecord] = OrderedDict()
+        self._records: OrderedDict[str, tuple[CallRecord, Future | None]] = OrderedDict()
 
     # ------------------------------------------------------------------ public API
     def start_call(self, call_id: str, start_msg: dict) -> None:
@@ -94,6 +95,8 @@ class CallLogger:
             c.source = mode
         else:
             c.source = src.strip().lower() if isinstance(src, str) else None
+            if c.source is None and mode == "replay":
+                c.source = "replay"
         c.lang = start_msg.get("lang")
         c.noise = start_msg.get("noise")
         self._write_doc(c, "live")
@@ -136,19 +139,26 @@ class CallLogger:
     def finish_call(self, call_id: str, ended_by: str, duration_s: float) -> CallRecord:
         done = self._records.get(call_id)
         if done is not None:  # idempotent
-            return done
+            return done[0]
         c = self._get(call_id)
         rec = CallRecord(
             call_id=call_id, ts=c.ts, source=c.source, lang=c.lang, noise=c.noise,
             duration_s=duration_s, checked=c.checked, notes=c.notes,
             fixed=len(c.fixed_note_ids), alerts=c.alerts, ended_by=ended_by)
         self._insert("calls", [{k: getattr(rec, k) for k in CALL_KEYS}])
-        self._write_doc(c, "ended", rec)
-        self._records[call_id] = rec
+        written = self._write_doc(c, "ended", rec)
+        self._records[call_id] = (rec, written)
         while len(self._records) > MAX_RECORDS:
             self._records.popitem(last=False)
         del self._calls[call_id]  # writes are queued with copies; free the transcript
         return rec
+
+    async def wait_for_call(self, call_id: str) -> None:
+        """Wait for this call's final Firestore snapshot and leave BigQuery independent."""
+        entry = self._records.get(call_id)
+        written = entry[1] if entry is not None else None
+        if written is None or not await asyncio.shield(asyncio.wrap_future(written)):
+            raise RuntimeError("Final call snapshot unavailable")
 
     def flush(self, timeout: float = 10.0) -> None:
         """Wait for queued background writes (shutdown and tests)."""
@@ -167,7 +177,7 @@ class CallLogger:
         except ValueError:
             pass
 
-    def _write_doc(self, c: _Call, status: str, rec: CallRecord | None = None) -> None:
+    def _write_doc(self, c: _Call, status: str, rec: CallRecord | None = None) -> Future | None:
         doc: dict[str, Any] = {
             "call_id": c.call_id, "ts": c.ts, "source": c.source, "lang": c.lang,
             "noise": c.noise, "status": status, "transcript": list(c.turns),
@@ -177,24 +187,28 @@ class CallLogger:
         if rec is not None:
             doc["duration_s"] = rec.duration_s
             doc["ended_by"] = rec.ended_by
-        self._submit(self._fs_pool, "firestore write", self.store.put, "calls", c.call_id, doc)
+        return self._submit(self._fs_pool, "firestore write", self.store.put, "calls", c.call_id, doc)
 
     def _insert(self, table: str, rows: list[dict]) -> None:
         self._submit(self._bq_pool, f"bigquery insert into {table}", self.bq_insert, table, rows)
 
-    def _submit(self, pool: ThreadPoolExecutor, what: str, fn: Callable, *args) -> None:
+    def _submit(self, pool: ThreadPoolExecutor, what: str, fn: Callable, *args) -> Future | None:
         def run():
             try:
                 fn(*args)
+                return True
             except Exception:
                 log.exception("%s failed", what)
+                return False
 
         try:
             fut = pool.submit(run)
             self._futures.append(fut)
             fut.add_done_callback(self._forget)
+            return fut
         except RuntimeError:  # pool shut down
             log.warning("%s dropped: logger closed", what)
+            return None
 
 
 def make_bq_insert(project: str, dataset: str) -> Callable[[str, list[dict]], None]:

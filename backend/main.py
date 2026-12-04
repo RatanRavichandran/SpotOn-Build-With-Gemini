@@ -1,4 +1,4 @@
-"""FastAPI app: GET /healthz, WS /ws/call/{call_id}, WS /ws/manager/{call_id}.
+"""FastAPI app for live calls, manager alerts and post-call approvals.
 
 Real dependencies (genai client, Firestore, checker) are built lazily on the first call, so
 importing this module needs no credentials or network.
@@ -8,16 +8,33 @@ import json
 import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from uuid import UUID, uuid4
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from backend.actions import approve_action
+from backend.after_call_client import DRAFT_BODY_LIMIT, AfterCallClient
 from backend.call import CallDeps, CallSession, ManagerHub
+from backend.models import DraftKind
 from config.settings import settings as default_settings
 
 log = logging.getLogger(__name__)
 
 POLICY_VIOLATION = 1008
+
+
+class Approval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: str | None = Field(default=None, max_length=DRAFT_BODY_LIMIT)
+
+    @field_validator("body")
+    @classmethod
+    def nonempty_body(cls, body: str | None) -> str | None:
+        if body is not None and not body.strip():
+            raise ValueError("Draft body cannot be blank")
+        return body.strip() if body is not None else None
 
 
 def catalog_hint(products: list[dict]) -> str:
@@ -47,6 +64,8 @@ def build_deps(settings, hub: ManagerHub) -> CallDeps:
         decider_factory=lambda clock: Decider(pack, settings, clock),
         live_factory=lambda side: client.aio.live.connect,
         logger=CallLogger(store, make_bq_insert(settings.project, settings.bq_dataset)),
+        after_call=AfterCallClient(settings).summarize if settings.after_call_agent_id else None,
+        action_store=store,
         settings=settings, vocab=pack.vocab, hub=hub,
     )
 
@@ -115,13 +134,36 @@ def create_app(settings=default_settings,
             built.append(factory(hub))
         return built[0]
 
-    def origin_ok(ws: WebSocket) -> bool:
-        origin = ws.headers.get("origin")
+    def origin_ok(conn: Request | WebSocket) -> bool:
+        origin = conn.headers.get("origin")
         return origin is None or origin in origins  # non-browser clients send no Origin
 
     @app.get("/healthz")
     async def healthz():
         return {"ok": True}
+
+    @app.post("/api/actions/{call_id}/{kind}")
+    def action(request: Request, call_id: UUID, kind: DraftKind, approval: Approval):
+        if not origin_ok(request):
+            raise HTTPException(403, "Origin is not allowed")
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or len(token) != 43:
+            raise HTTPException(404, "Draft unavailable")
+        try:
+            if built or deps_factory is not None:
+                store = get_deps().action_store
+            else:
+                # Cloud Run can route the approval to an instance without a websocket call.
+                from agents.checker.store import FirestoreStore
+
+                store = FirestoreStore(settings.project)
+            saved = store is not None and approve_action(store, str(call_id), kind, token, approval.body)
+        except Exception as error:
+            log.warning("action store unavailable (%s)", type(error).__name__)
+            raise HTTPException(503, "Could not save the draft") from None
+        if not saved:
+            raise HTTPException(404, "Draft unavailable")
+        return {"status": "approved"}
 
     @app.websocket("/ws/call/{call_id}")
     async def call_ws(ws: WebSocket, call_id: str):
@@ -136,7 +178,11 @@ def create_app(settings=default_settings,
         if not isinstance(start, dict) or start.get("type") != "start":
             await ws.close(code=POLICY_VIOLATION)
             return
-        session = CallSession(call_id, start, ws.send_json, ws.send_bytes, get_deps())
+        deps = get_deps()
+        # The public WS route identifies the manager channel. Persistent reads and writes use
+        # a server-generated ID so reusing a public route cannot expose a prior call's record.
+        record_id = str(uuid4()) if deps.action_store is not None else call_id
+        session = CallSession(call_id, start, ws.send_json, ws.send_bytes, deps, record_id=record_id)
         hub.register(call_id, session)
         run_task = asyncio.create_task(_run_then_close(ws, session))
         try:

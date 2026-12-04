@@ -149,3 +149,23 @@ h1, h2, h3 { margin: 0; }
 .alert-panel.full.open { border-color: var(--red); }
 @media (prefers-reduced-motion: reduce) { .alert-panel.slide { transition: none; } }
 .alert-problem { margin: 0; color: var(--red); font-weight: 600; font-size: 0.9rem; }
+
+/* after-call summary */
+.after-call { display: grid; gap: 20px; }
+.after-call p { margin: 0; }
+.after-call h1 { font-size: 2rem; }
+.summary-text { max-width: 70ch; line-height: 1.55; overflow-wrap: anywhere; }
+.summary-counts, .drafts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.summary-counts { margin: 0; }
+.summary-counts > div, .draft-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.summary-counts dt { color: var(--muted); }
+.summary-counts dd { margin: 4px 0 0; font-size: 1.65rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.summary-open { margin: 0; padding-left: 24px; overflow-wrap: anywhere; }
+.draft-card { display: flex; flex-direction: column; gap: 12px; }
+.draft-body { flex: 1; white-space: pre-wrap; line-height: 1.45; overflow-wrap: anywhere; }
+.draft-editor { width: 100%; resize: vertical; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; }
+.draft-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.draft-feedback { font-size: 0.9rem; min-height: 1.35em; }
+@media (max-width: 720px) {
+  .drafts { grid-template-columns: 1fr; }
+}

@@ -738,3 +738,41 @@ async def test_mark_seen_from_manager():
     assert h.events("note_update") == [seen]  # the rep socket
     assert await asyncio.wait_for(q.get(), 1) == seen  # the manager socket
     await h.stop()
+
+
+def _client_error(code, status="RESOURCE_EXHAUSTED"):
+    return genai_errors.ClientError(code, {"error": {"message": "x", "status": status}})
+
+
+async def test_a_429_mid_call_after_data_reconnects_instead_of_ending_the_call():
+    live = FakeLive(prefill=lambda n: [text_msg("hello"), _client_error(429)] if n == 0 else [])
+    texts: list[str] = []
+    tr = LiveTranscriber("rep", settings, [], texts.append, lambda: None, lambda s: None,
+                         connect=live("rep"), sleep=lambda d: asyncio.sleep(0))
+    task = asyncio.create_task(tr.run())
+    await until(lambda: len(live.sessions["rep"]) == 2)  # reconnected
+    await tr.close()
+    await asyncio.wait_for(task, 1)
+    assert texts == ["hello"]
+
+
+async def test_any_client_error_after_data_is_retried_but_before_data_it_is_fatal():
+    live = FakeLive(prefill=lambda n: [text_msg("hello"), _client_error(403, "PERMISSION_DENIED")] if n == 0 else [])
+    tr = LiveTranscriber("rep", settings, [], lambda t: None, lambda: None, lambda s: None,
+                         connect=live("rep"), sleep=lambda d: asyncio.sleep(0))
+    task = asyncio.create_task(tr.run())
+    await until(lambda: len(live.sessions["rep"]) == 2)
+    await tr.close()
+    await asyncio.wait_for(task, 1)
+    first = FakeLive(fail_connects=1, error=lambda: _client_error(403, "PERMISSION_DENIED"))
+    tr2, _, _ = transcriber(first)
+    with pytest.raises(LiveFatalError):
+        await asyncio.wait_for(tr2.run(), 1)
+
+
+async def test_429_before_any_data_is_retried_up_to_the_ceiling():
+    live = FakeLive(fail_connects=100, error=lambda: _client_error(429))
+    tr, delays, _ = transcriber(live)
+    with pytest.raises(LiveFatalError):
+        await asyncio.wait_for(tr.run(), 1)
+    assert len(live.connects) == MAX_FAILURES  # retried, then gave up as "no data", not at once

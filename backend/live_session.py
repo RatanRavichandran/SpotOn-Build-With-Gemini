@@ -27,10 +27,14 @@ class LiveFatalError(Exception):
     """The Live session cannot be (re)established; the call should end."""
 
 
-def _is_fatal(e: Exception) -> bool:
+def _is_fatal(e: Exception, healthy: bool = False) -> bool:
+    """Is this error hopeless? `healthy`: the call already received transcripts, so a config error
+    is unlikely and the error is probably transient. A 429 (quota) is never fatal at once."""
     from google.genai import errors
 
-    if isinstance(e, errors.ClientError):  # 4xx: wrong model, permission, quota, bad config
+    if healthy or getattr(e, "code", None) == 429:
+        return False  # retried; MAX_FAILURES still ends a session that never recovers
+    if isinstance(e, errors.ClientError):  # 4xx: wrong model, permission, bad config
         return True
     return isinstance(e, errors.APIError) and e.code in FATAL_WS_CLOSE
 
@@ -68,6 +72,7 @@ class LiveTranscriber:
         self._closed = False
         self._reconnecting = False
         self._got_data = False
+        self._ever_data = False  # any transcript so far in this call
 
     # ----------------------------------------------------------------- public
     async def run(self) -> None:
@@ -93,7 +98,7 @@ class LiveTranscriber:
             except Exception as e:  # CancelledError is a BaseException and propagates
                 if self._closed:
                     break
-                if _is_fatal(e):
+                if _is_fatal(e, self._ever_data):
                     raise LiveFatalError(f"{self.side}: {e!r}") from e
                 log.warning("%s live session failed: %r", self.side, e)
                 error = repr(e)
@@ -155,7 +160,7 @@ class LiveTranscriber:
                 sc = msg.server_content
                 if sc is None:
                     continue  # setup_complete, usage metadata, ...
-                self._got_data = True
+                self._got_data = self._ever_data = True
                 if sc.input_transcription is not None and sc.input_transcription.text:
                     self._on_text(sc.input_transcription.text)
                 # sc.model_turn (the model's audio reply) is dropped on purpose

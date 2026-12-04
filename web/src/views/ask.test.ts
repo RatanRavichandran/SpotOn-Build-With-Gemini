@@ -30,6 +30,7 @@ it("asks a suggested question and discloses the executed query on demand", async
   expect(disclosure.open).toBe(false);
   expect(disclosure.querySelector("summary")?.textContent).toBe("Show the query");
   expect(disclosure.querySelector("pre")?.textContent).toContain("spot_on.statements");
-  expect(root.textContent).not.toContain("Running inside Gemini Enterprise");
+  expect(root.textContent).toContain("Running inside Gemini Enterprise");
+  expect(root.querySelector("img[alt*='Gemini Enterprise']")).not.toBeNull();
   view.dispose?.();
 });

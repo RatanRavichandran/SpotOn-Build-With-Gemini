@@ -1,0 +1,97 @@
+import { el } from "../dom";
+import type { RouteContext } from "../router";
+import type { CallInfo, Lang, NoiseLevel } from "../types";
+
+const LANGS: Array<{ value: Lang; label: string }> = [
+  { value: "en", label: "English" },
+  { value: "hi-en", label: "Hinglish" },
+];
+const NOISE: Array<{ value: NoiseLevel; label: string }> = [
+  { value: "off", label: "Off" },
+  { value: "busy", label: "Busy" },
+  { value: "very_busy", label: "Very busy" },
+];
+
+export function callUrl(params: Record<string, string>): string {
+  return `/call?${new URLSearchParams(params)}`;
+}
+
+export async function loadCalls(): Promise<CallInfo[]> {
+  const res = await fetch("/calls/index.json");
+  if (!res.ok) throw new Error(`calls/index.json: ${res.status}`);
+  return res.json();
+}
+
+export function renderLanding({ root }: RouteContext): void {
+  let replayLang: Lang = "en";
+  let calls: CallInfo[] = [];
+
+  const list = el("ul", { class: "call-list" });
+  const drawList = () => {
+    const shown = calls.filter((c) => c.lang === replayLang);
+    list.replaceChildren(
+      ...(shown.length
+        ? shown.map((c) =>
+            el("li", {},
+              el("span", {}, c.title),
+              el("a", {
+                class: "btn primary",
+                href: callUrl({ mode: "replay", script: c.id, customer: c.customer_id, lang: c.lang, noise: "off" }),
+                "data-link": true,
+              }, "Play")))
+        : [el("li", { class: "muted" }, "No scripted calls in this language yet.")]),
+    );
+  };
+
+  const langTabs = (onPick: (l: Lang) => void, initial: Lang) => {
+    const wrap = el("div", { class: "seg", role: "group" });
+    for (const l of LANGS) {
+      const b = el("button", { type: "button", class: l.value === initial ? "on" : "" }, l.label);
+      b.addEventListener("click", () => {
+        wrap.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+        onPick(l.value);
+      });
+      wrap.append(b);
+    }
+    return wrap;
+  };
+
+  const noise = el("div", { class: "seg", role: "group", "aria-label": "Store-floor noise" });
+  for (const n of NOISE) noise.append(el("button", { type: "button", class: n.value === "off" ? "on" : "", disabled: true }, n.label));
+
+  let talkLang: Lang = "en";
+  const talkLink = el("a", { class: "btn primary", href: callUrl({ mode: "talk", lang: talkLang }), "data-link": true }, "Start talking");
+
+  root.append(
+    el("main", { class: "page" },
+      el("header", { class: "hero" },
+        el("h1", {}, "Spot On"),
+        el("p", { class: "pitch" }, "A silent second pair of ears for retail calls: it checks what the rep says against store data and nudges them while the customer is still on the line.")),
+      el("div", { class: "cards" },
+        el("section", { class: "card big" },
+          el("h2", {}, "Replay a scripted call"),
+          el("p", { class: "muted" }, "Hear a pre-recorded call while Spot On checks it live."),
+          langTabs((l) => { replayLang = l; drawList(); }, replayLang),
+          list,
+          el("div", { class: "field" },
+            el("span", { class: "label" }, "Store-floor noise"),
+            noise,
+            el("span", { class: "muted small" }, "Coming soon (Task 15).")),
+          el("p", { class: "notice" }, "The demo call audio is a placeholder tone clip until Task 15 renders the real scripted calls.")),
+        el("section", { class: "card big" },
+          el("h2", {}, "Talk as the rep"),
+          el("p", { class: "muted" }, "Use your microphone and say the lines yourself. Ask mode works here too."),
+          langTabs((l) => { talkLang = l; talkLink.setAttribute("href", callUrl({ mode: "talk", lang: talkLang })); }, talkLang),
+          el("div", { class: "spacer" }),
+          talkLink)),
+      el("nav", { class: "links" },
+        el("a", { href: "/ask", "data-link": true }, "Ask about all calls"),
+        el("a", { href: "/results", "data-link": true }, "Results"),
+        el("a", { class: "small", href: callUrl({ mode: "live", lang: "en" }), "data-link": true }, "Live call (Chrome, tab audio)"))),
+  );
+
+  loadCalls().then(
+    (c) => { calls = c; drawList(); },
+    () => list.replaceChildren(el("li", { class: "muted" }, "Could not load the list of calls.")),
+  );
+}

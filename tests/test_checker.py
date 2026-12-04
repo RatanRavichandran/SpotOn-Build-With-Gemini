@@ -228,3 +228,163 @@ async def test_live_hinglish_price(live_checker):
     assert r.result == "WRONG"
     hindi = ("hai", "hain", "ka", "ki", "ke", "rupaye", "sahi", "nahi", "kimat", "daam", "se")
     assert any(w in (r.say_this or "").lower().split() for w in hindi)
+
+
+# ---------------------------------------------------------------- fix round 1
+class FakeClock:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+async def test_prose_around_json_is_parsed(tools, pack):
+    stub = Stub("Here is my verdict:\n" + json.dumps(GOOD) + "\nHope that helps.")
+    r = await mk(tools, pack, stub).check(_stmt(), CTX)
+    assert r.result == "WRONG" and len(stub.calls) == 1
+
+
+async def test_echo_fields_overwritten_from_input(tools, pack):
+    mutated = {**GOOD, "id": "evil", "speaker": "customer", "type": "OFFER", "text": "changed",
+               "details": {"x": 1}}
+    r = await mk(tools, pack, Stub(mutated)).check(_stmt(), CTX)
+    st = _stmt()
+    assert (r.id, r.speaker, r.type, r.text, r.details) == (st.id, st.speaker, st.type,
+                                                           st.text, st.details)
+    assert r.result == "WRONG" and r.confidence == 0.95
+
+
+async def test_retry_feedback_error_is_truncated(tools, pack):
+    stub = Stub("{" + "x" * 5000 + "}", GOOD)
+    await mk(tools, pack, stub).check(_stmt(), CTX)
+    assert len(stub.calls[1]) < 800
+
+
+async def test_timeout_gives_fallback_without_retry(tools, pack):
+    stub = Stub(TimeoutError(), GOOD)
+    r = await mk(tools, pack, stub).check(_stmt(), CTX)
+    assert r.result == "CANT_TELL" and len(stub.calls) == 1
+
+
+async def test_real_timeout_cancels_and_falls_back(tools, pack):
+    import asyncio
+
+    async def hang(stmt, ctx, feedback=None):
+        await asyncio.sleep(30)
+
+    c = Checker(tools, pack, settings, runner=hang, timeout_s=0.02)
+    r = await c.check(_stmt(), CTX)
+    assert r.result == "CANT_TELL"
+
+
+async def test_second_attempt_gets_only_remaining_budget(tools, pack, monkeypatch):
+    import agents.checker.agent as mod
+    clock = FakeClock()
+    seen = []
+    real = mod.asyncio.wait_for
+
+    async def spy(aw, timeout):
+        seen.append(timeout)
+        return await real(aw, timeout)
+
+    monkeypatch.setattr(mod.asyncio, "wait_for", spy)
+
+    class Slow(Stub):
+        async def __call__(self, stmt, ctx, feedback=None):
+            clock.t += 3.0
+            return await super().__call__(stmt, ctx, feedback)
+
+    stub = Slow(_no_source(), GOOD)
+    c = Checker(tools, pack, settings, runner=stub, timeout_s=7.0, clock=clock)
+    r = await c.check(_stmt(), CTX)
+    assert r.result == "WRONG" and len(stub.calls) == 2
+    assert seen == [7.0, 4.0]
+
+
+async def test_no_second_attempt_when_budget_spent(tools, pack):
+    clock = FakeClock()
+
+    class Slow(Stub):
+        async def __call__(self, stmt, ctx, feedback=None):
+            clock.t += 8.0
+            return await super().__call__(stmt, ctx, feedback)
+
+    stub = Slow("garbage", GOOD)
+    c = Checker(tools, pack, settings, runner=stub, timeout_s=7.0, clock=clock)
+    r = await c.check(_stmt(), CTX)
+    assert r.result == "CANT_TELL" and len(stub.calls) == 1
+
+
+def test_default_timeout_comes_from_settings(tools, pack):
+    assert settings.check_timeout_s == 7.0
+    assert Checker(tools, pack, settings).timeout_s == 7.0
+
+
+class _Ev:
+    def __init__(self, text):
+        from google.genai import types
+        self.content = types.Content(role="model", parts=[types.Part(text=text)])
+
+    def is_final_response(self):
+        return True
+
+
+class _FakeSessions:
+    def __init__(self, fail_delete=False):
+        self.deleted = []
+        self.fail_delete = fail_delete
+
+    async def create_session(self, *, app_name, user_id, session_id):
+        class S:
+            id = session_id
+        return S()
+
+    async def delete_session(self, *, app_name, user_id, session_id):
+        self.deleted.append(session_id)
+        if self.fail_delete:
+            raise RuntimeError("delete failed")
+
+
+class _FakeAdkRunner:
+    def __init__(self, mode, sessions):
+        self.mode, self.session_service = mode, sessions
+
+    async def run_async(self, *, user_id, session_id, new_message):
+        import asyncio
+        if self.mode == "raise":
+            raise RuntimeError("model down")
+        if self.mode == "hang":
+            await asyncio.sleep(30)
+        yield _Ev(json.dumps(GOOD))
+
+
+def _adk_checker(tools, pack, mode, **kw):
+    sessions = _FakeSessions(kw.pop("fail_delete", False))
+    c = Checker(tools, pack, settings, **kw)
+    c._adk["en"] = _FakeAdkRunner(mode, sessions)
+    return c, sessions
+
+
+async def test_session_deleted_after_success(tools, pack):
+    c, s = _adk_checker(tools, pack, "ok")
+    r = await c.check(_stmt(), CTX)
+    assert r.result == "WRONG" and len(s.deleted) == 1
+
+
+async def test_session_deleted_after_runner_exception(tools, pack):
+    c, s = _adk_checker(tools, pack, "raise")
+    r = await c.check(_stmt(), CTX)
+    assert r.result == "CANT_TELL" and len(s.deleted) == 2  # one per attempt
+
+
+async def test_session_deleted_after_timeout(tools, pack):
+    c, s = _adk_checker(tools, pack, "hang", timeout_s=0.05)
+    r = await c.check(_stmt(), CTX)
+    assert r.result == "CANT_TELL" and len(s.deleted) == 1
+
+
+async def test_delete_failure_does_not_mask_result(tools, pack):
+    c, s = _adk_checker(tools, pack, "ok", fail_delete=True)
+    r = await c.check(_stmt(), CTX)
+    assert r.result == "WRONG" and len(s.deleted) == 1

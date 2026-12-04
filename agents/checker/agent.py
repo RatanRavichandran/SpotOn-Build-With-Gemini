@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import date
@@ -23,7 +24,7 @@ log = logging.getLogger(__name__)
 
 AGENT_NAME = "spot_on_checker"
 APP_NAME = "spot_on"
-ATTEMPT_TIMEOUT_S = 8.0
+MAX_FEEDBACK_ERR = 500
 
 # runner(statement, ctx, feedback) -> the agent's final message text
 Runner = Callable[..., Awaitable[str]]
@@ -80,16 +81,22 @@ Copy id, speaker, type, text and details unchanged from the statement."""
 def _extract_json(text: str) -> str:
     t = text.strip()
     m = re.match(r"^```(?:json)?\s*(.*?)\s*```$", t, flags=re.S | re.I)
-    return m.group(1) if m else t
+    if m:
+        return m.group(1)
+    if not t.startswith("{") and "{" in t and "}" in t:
+        return t[t.index("{"):t.rindex("}") + 1]  # prose around the JSON
+    return t
 
 
-def _parse(text: str) -> CheckResult:
+def _parse(text: str, stmt: Statement) -> CheckResult:
     """Parse and validate; raise ValueError/ValidationError on any problem, including no sources."""
     result = CheckResult.model_validate_json(_extract_json(text))
     if result.result != "CANT_TELL" and not result.sources:
         raise ValueError("sources is empty: every result other than CANT_TELL needs at least one "
                          "source taken from a tool result's `source` object")
-    return result
+    # the echo fields come from the input, never from the model
+    return result.model_copy(update={"id": stmt.id, "speaker": stmt.speaker, "type": stmt.type,
+                                     "text": stmt.text, "details": stmt.details})
 
 
 def _cant_tell(stmt: Statement) -> CheckResult:
@@ -100,27 +107,35 @@ def _cant_tell(stmt: Statement) -> CheckResult:
 
 class Checker:
     def __init__(self, tools: list[Callable], pack: Pack, settings, runner: Runner | None = None,
-                 attempt_timeout: float = ATTEMPT_TIMEOUT_S):
+                 timeout_s: float | None = None, clock: Callable[[], float] = time.monotonic):
         self.tools = tools
         self.pack = pack
         self.settings = settings
-        self.attempt_timeout = attempt_timeout
+        self.timeout_s = settings.check_timeout_s if timeout_s is None else timeout_s
+        self._clock = clock
         self._runner = runner or self._adk_run
         self._adk: dict[str, object] = {}  # lang -> InMemoryRunner
 
     async def check(self, stmt: Statement, ctx: CallContext) -> CheckResult:
         feedback: str | None = None
+        deadline = self._clock() + self.timeout_s  # one budget shared by both attempts
         for attempt in range(2):
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                break
             try:
-                text = await asyncio.wait_for(self._runner(stmt, ctx, feedback),
-                                              self.attempt_timeout)
-                return _parse(text)
+                text = await asyncio.wait_for(self._runner(stmt, ctx, feedback), remaining)
+                return _parse(text, stmt)
             except asyncio.CancelledError:
                 raise
+            except TimeoutError:
+                log.warning("checker timed out for %s", stmt.id)
+                break  # no retry: the budget is spent
             except (ValidationError, ValueError) as e:
-                feedback = f"Your previous reply was rejected: {e}. Reply again with valid JSON."
+                feedback = ("Your previous reply was rejected: "
+                            f"{str(e)[:MAX_FEEDBACK_ERR]}. Reply again with valid JSON.")
                 log.warning("checker attempt %d invalid for %s: %s", attempt + 1, stmt.id, e)
-            except Exception as e:  # runner failure or timeout: same as a bad attempt
+            except Exception as e:  # runner failure: same as a bad attempt
                 feedback = ("Your previous attempt failed "
                             f"({type(e).__name__}). Reply again with valid JSON.")
                 log.warning("checker attempt %d errored for %s: %r", attempt + 1, stmt.id, e)
@@ -165,10 +180,18 @@ class Checker:
         session = await runner.session_service.create_session(
             app_name=APP_NAME, user_id="call", session_id=uuid.uuid4().hex)
         final = ""
-        async for event in runner.run_async(
-                user_id="call", session_id=session.id,
-                new_message=types.Content(role="user", parts=[types.Part(text=msg)])):
-            if event.is_final_response() and event.content and event.content.parts:
-                final = "".join(p.text for p in event.content.parts
-                                if p.text and not getattr(p, "thought", False))
+        try:
+            async for event in runner.run_async(
+                    user_id="call", session_id=session.id,
+                    new_message=types.Content(role="user", parts=[types.Part(text=msg)])):
+                if event.is_final_response() and event.content and event.content.parts:
+                    final = "".join(p.text for p in event.content.parts
+                                    if p.text and not getattr(p, "thought", False))
+        finally:
+            # also runs when wait_for cancels us on timeout; never let cleanup mask the result
+            try:
+                await runner.session_service.delete_session(
+                    app_name=APP_NAME, user_id="call", session_id=session.id)
+            except Exception as e:
+                log.warning("session delete failed: %r", e)
         return final

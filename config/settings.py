@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     call_cap_s: int = 300
     calls_per_ip_hour: int = 3
     max_concurrent: int = 5
+    check_timeout_s: float = 7.0
 
     allowed_origin: str = ""
     after_call_agent_id: str = ""

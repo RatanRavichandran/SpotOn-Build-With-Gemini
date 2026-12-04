@@ -71,12 +71,23 @@ declare const sampleRate: number;
 
 if (typeof registerProcessor === "function") {
   class PcmProcessor extends AudioWorkletProcessor {
-    private readonly framer = new PcmFramer(sampleRate);
+    private framer = new PcmFramer(sampleRate);
+    private generation = 0;
+
+    constructor() {
+      super();
+      this.port.onmessage = (e: MessageEvent<number>) => {
+        this.generation = e.data;
+        this.framer = new PcmFramer(sampleRate);
+      };
+    }
 
     process(inputs: Float32Array[][]): boolean {
       const channel = inputs[0]?.[0];
       if (channel) {
-        for (const frame of this.framer.push(channel)) this.port.postMessage(frame, [frame.buffer]);
+        for (const pcm of this.framer.push(channel)) {
+          this.port.postMessage({ pcm, generation: this.generation }, [pcm.buffer]);
+        }
       }
       return true;
     }

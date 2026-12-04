@@ -100,6 +100,12 @@ h1, h2, h3 { margin: 0; }
 .tag.alert { color: var(--red); }
 
 .call-foot { display: flex; justify-content: space-between; }
+.hold-ask { touch-action: none; user-select: none; }
+.hold-ask[aria-pressed="true"] { background: var(--rep-bg); border-color: var(--accent); }
+.ask-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.ask-status { margin-left: 10px; color: var(--muted); }
+.ask-text { margin: 4px 0 0; }
+.ask-text:empty { display: none; }
 .overlay { position: fixed; inset: 0; background: rgba(244, 246, 249, 0.92); display: flex; align-items: center; justify-content: center; }
 
 /* talk and live modes */

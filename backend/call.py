@@ -9,11 +9,13 @@ import logging
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Protocol
 
 from agents.checker.agent import CallContext
+from backend.ask import AskSession
 from backend.live_session import LiveFatalError, LiveTranscriber
 from backend.models import AfterCall, CheckResult, Turn
 from backend.turns import TurnGrouper
@@ -22,10 +24,14 @@ from config.settings import settings as default_settings
 log = logging.getLogger(__name__)
 
 SIDES = ("rep", "customer")
-CHANNEL_SIDES = {0: "rep", 1: "customer"}  # 2 = ask audio in (Task 12); 3 = ask audio out
+CHANNEL_SIDES = {0: "rep", 1: "customer"}
 MANAGER_EVENTS = frozenset({"alert", "note_update", "summary"})
+ASK_EVENTS = frozenset({"ask_transcript", "ask_done"})
 MAX_CHECKS = 4
 CLOSE_TIMEOUT_S = 2.0
+ASK_HOLD_TIMEOUT_S = 45.0
+ASK_ANSWER_TIMEOUT_S = 20.0
+ASK_BUFFER_FRAMES = 250  # 10 seconds at 40 ms/frame, while opening or backlogged
 
 
 class CallLoggerProtocol(Protocol):
@@ -124,7 +130,7 @@ class CallSession:
         self.call_id = call_id
         self.start_msg = start_msg
         self.send_json = send_json
-        self.send_bytes = send_bytes  # only ask-mode audio (channel 3, Task 12) ever uses it
+        self.send_bytes = send_bytes  # only private Ask audio (channel 3) uses it
         self.deps = deps
         self.settings = deps.settings
         self.clock = clock
@@ -152,7 +158,9 @@ class CallSession:
             for s in SIDES}
         self._closed_at: dict[str, float] = {}
         self._turns: asyncio.Queue[Turn] = asyncio.Queue()
-        self._outbox: asyncio.Queue[dict] = asyncio.Queue()
+        self._outbox: asyncio.Queue[dict | bytes] = asyncio.Queue()
+        self._ask_audio: asyncio.Queue[bytes | None] | None = None
+        self._ask_task: asyncio.Task | None = None
         self._check_slots = asyncio.Semaphore(MAX_CHECKS)
         self._tasks: set[asyncio.Task] = set()
         self._tg: asyncio.TaskGroup | None = None
@@ -238,8 +246,14 @@ class CallSession:
     async def on_audio(self, channel: int, pcm: bytes) -> None:
         if self._ended:
             return
+        if channel == 2:
+            if self._ask_audio is not None and pcm and self._ask_audio.qsize() < ASK_BUFFER_FRAMES:
+                self._ask_audio.put_nowait(pcm)
+            return
         side = CHANNEL_SIDES.get(channel)
-        if side is None:  # ask audio (channel 2) arrives with Task 12; anything else is invalid
+        if side is None:
+            return
+        if side == "rep" and self._ask_task is not None and self.start_msg.get("mode") != "replay":
             return
         await self._transcribers[side].send(pcm)
 
@@ -252,7 +266,62 @@ class CallSession:
         elif kind == "mark_seen":
             for ev in self._decider.mark_seen(str(msg.get("note_id"))):
                 self._emit(ev)
-        # ask_start / ask_end: Task 12
+        elif kind == "ask_start" and self._ask_task is None:
+            self._start_ask()
+        elif kind == "ask_end" and self._ask_task is not None:
+            if msg.get("cancel") is True:
+                self._ask_audio = None
+                self._ask_task.cancel()
+            elif self._ask_audio is not None:
+                self._ask_audio.put_nowait(None)
+                self._ask_audio = None
+
+    def _start_ask(self) -> None:
+        audio: asyncio.Queue[bytes | None] = asyncio.Queue()
+        task = self._spawn(self._run_ask(audio))
+        if task is not None:
+            self._ask_audio = audio
+            self._ask_task = task
+            task.add_done_callback(self._finish_ask)
+
+    async def _run_ask(self, audio: asyncio.Queue[bytes | None]) -> str:
+        ask = None
+        try:
+            ctx = CallContext(self.customer_id, self.product_in_focus, self.lang)
+            ask = AskSession(self.settings, getattr(self.deps.checker, "tools", ()), ctx,
+                             connect=self.deps.live_factory("ask"),
+                             on_text=lambda text: self._emit({"type": "ask_transcript", "text": text}))
+            async with asyncio.timeout(ASK_HOLD_TIMEOUT_S):
+                await ask.open()
+                spoken = False
+                while (pcm := await audio.get()) is not None:
+                    await ask.send(pcm)
+                    spoken = True
+            if not spoken:
+                return "empty"
+            async with asyncio.timeout(ASK_ANSWER_TIMEOUT_S), aclosing(ask.finish()) as answer:
+                async for pcm in answer:
+                    self._outbox.put_nowait(b"\x03" + pcm)
+            return "complete"
+        except TimeoutError:
+            return "timeout"
+        except Exception as error:
+            log.warning("Ask failed for %s (%s)", self.call_id, type(error).__name__)
+            return "error"
+        finally:
+            if ask is not None:
+                try:
+                    async with asyncio.timeout(CLOSE_TIMEOUT_S):
+                        await ask.close()
+                except Exception as error:
+                    log.warning("Closing Ask session for %s failed (%s)", self.call_id, type(error).__name__)
+
+    def _finish_ask(self, task: asyncio.Task) -> None:
+        self._ask_task = None
+        self._ask_audio = None
+        if not self._ended:
+            reason = "cancelled" if task.cancelled() else task.result()
+            self._emit({"type": "ask_done", "reason": reason})
 
     # ------------------------------------------------------------------ transcriber callbacks
     def _on_text(self, side: str, text: str) -> None:
@@ -386,24 +455,31 @@ class CallSession:
             self._emit(ev)
 
     # ------------------------------------------------------------------ helpers
-    def _spawn(self, coro) -> None:
+    def _spawn(self, coro) -> asyncio.Task | None:
         if self._tg is None or self._ended:
             coro.close()
             return
         task = self._tg.create_task(coro)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
     def _emit(self, event: dict) -> None:
         self._outbox.put_nowait(event)
         if event["type"] in MANAGER_EVENTS:
             self.deps.hub.publish(self.call_id, event)
 
-    async def _safe_send(self, event: dict) -> None:
+    async def _safe_send(self, event: dict | bytes) -> None:
+        private = isinstance(event, bytes) or event["type"] in ASK_EVENTS
+        if private and self._ended:
+            return
         try:
-            await self.send_json(event)
+            if isinstance(event, bytes):
+                await self.send_bytes(event)
+            else:
+                await self.send_json(event)
         except Exception as e:  # socket already gone: the call still finishes cleanly
-            log.debug("send failed for %s: %r", self.call_id, e)
+            log.debug("send failed for %s (%s)", self.call_id, type(e).__name__)
 
     def _safe_log(self, method: str, *args, **kwargs) -> None:
         try:

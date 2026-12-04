@@ -45,7 +45,13 @@ export class CallSocket {
     this.ws = open(url);
     this.ws.binaryType = "arraybuffer";
     this.ws.onmessage = (m) => {
-      if (typeof m.data !== "string") return; // ask-mode audio (byte 0 = 3) arrives in Task 12
+      if (m.data instanceof ArrayBuffer) {
+        if (m.data.byteLength > 1 && m.data.byteLength % 2 === 1 && new Uint8Array(m.data)[0] === 3) {
+          this.emit({ type: "ask_audio", pcm: m.data.slice(1) });
+        }
+        return;
+      }
+      if (typeof m.data !== "string") return;
       try {
         const ev = JSON.parse(m.data) as ServerEvent;
         this.emit(ev);

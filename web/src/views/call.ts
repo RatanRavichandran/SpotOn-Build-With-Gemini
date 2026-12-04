@@ -53,6 +53,16 @@ interface Row {
   partial: string;
 }
 
+interface AskTurn {
+  input: "space" | number | null;
+  phase: "holding" | "answering" | "cancelled" | "finishing";
+  playback: AudioContext;
+  nextAudioAt: number;
+  lastSource?: AudioBufferSourceNode;
+  capture?: Capture;
+  startup: AbortController;
+}
+
 export function renderCall({ root, query }: RouteContext): View {
   const mode = (query.get("mode") ?? "replay") as Mode;
   const lang = (query.get("lang") ?? "en") as Lang;
@@ -84,6 +94,9 @@ export function renderCall({ root, query }: RouteContext): View {
   let customerName = customerId;
   const captures: Capture[] = []; // microphone / tab capture, all released on every exit path
   let streaming = false; // mic and tab frames are only sent between the start message and the end
+  let repMic: Capture | undefined;
+  let ask: AskTurn | undefined;
+  const askListeners = new AbortController();
   let clipPlay: Replay | undefined;
   let clipId = 0;
   const callId = crypto.randomUUID();
@@ -98,7 +111,14 @@ export function renderCall({ root, query }: RouteContext): View {
   const empty = el("p", { class: "muted empty" }, "Notes appear here when Spot On catches something.");
   notesCol.append(empty);
   const banner = el("div", { class: "banner hidden", role: "alert" });
-  const holdBtn = el("button", { type: "button", class: "btn", disabled: true, title: "Ask mode arrives in Task 12" }, "Hold to ask");
+  const holdBtn = el("button", {
+    type: "button", class: "btn hold-ask", disabled: true,
+    title: "Hold this button or the Space bar to ask", "aria-keyshortcuts": "Space", "aria-pressed": "false",
+  }, "Hold to ask");
+  const askStatus = el("span", { class: "ask-status" });
+  const askText = el("p", { class: "ask-text" });
+  const askPanel = el("section", { class: "ask-panel hidden", "aria-live": "polite" },
+    el("strong", {}, el("span", { "aria-hidden": "true" }, "🎧 "), "Only you hear this"), askStatus, askText);
   const endBtn = el("button", { type: "button", class: "btn danger", disabled: true }, "End call");
   const skipBtn = el("button", { type: "button", class: "btn", disabled: true, title: "Move on to the next customer line" }, "Skip");
   const scriptPanel = el("section", { class: `script-panel${mode === "talk" ? "" : " hidden"}`, "aria-live": "polite" });
@@ -123,6 +143,7 @@ export function renderCall({ root, query }: RouteContext): View {
       el("div", { class: "cols" },
         el("section", { class: "col" }, el("h2", {}, "Transcript"), transcript),
         el("section", { class: "col" }, el("h2", {}, "Notes"), notesCol)),
+      askPanel,
       el("footer", { class: "call-foot" }, el("span", { class: "foot-left" }, holdBtn, mode === "talk" ? skipBtn : null, managerLink), endBtn),
       alertPanel.element,
       startOverlay,
@@ -145,6 +166,150 @@ export function renderCall({ root, query }: RouteContext): View {
     chip.textContent = reconnecting.size ? `Reconnecting ${[...reconnecting].join(" + ")} audio…` : "Connected";
     chip.className = reconnecting.size ? "chip warn" : "chip ok";
   };
+
+  // ---- private press-to-talk audio, independent of call audio and transcripts ----
+  function releaseAskMic(turn: AskTurn): void {
+    turn.input = null;
+    turn.startup.abort();
+    turn.capture?.stop();
+    turn.capture = undefined;
+    holdBtn.setAttribute("aria-pressed", "false");
+  }
+
+  function stopAskPlayback(turn: AskTurn): void {
+    turn.lastSource = undefined;
+    if (turn.playback.state !== "closed") void turn.playback.close().catch(() => {});
+    replay?.setVolume(1);
+  }
+
+  function finishAsk(turn: AskTurn): void {
+    releaseAskMic(turn);
+    stopAskPlayback(turn);
+    ask = undefined;
+    repMic?.resetFrames?.(); // discard any partly filled frame from the private turn
+  }
+
+  function cancelAsk(message = ""): void {
+    const turn = ask;
+    if (!turn || turn.phase === "cancelled") return;
+    if (turn.phase === "finishing" || !socket?.send({ type: "ask_end", cancel: true })) {
+      finishAsk(turn);
+    } else {
+      turn.phase = "cancelled"; // ignore in-flight output until the server acknowledges the cancel
+      releaseAskMic(turn);
+      stopAskPlayback(turn);
+    }
+    askText.textContent = "";
+    askStatus.textContent = message;
+    askPanel.classList.toggle("hidden", !message);
+  }
+
+  function startAsk(input: "space" | number): boolean {
+    if (holdBtn.disabled || ask || !socket) return false;
+    askPanel.classList.remove("hidden");
+    askText.textContent = "";
+    let playback: AudioContext;
+    try {
+      playback = new AudioContext();
+    } catch {
+      askStatus.textContent = "Could not start private audio.";
+      return false;
+    }
+    if (!socket.send({ type: "ask_start" })) {
+      void playback.close().catch(() => {});
+      askStatus.textContent = "The call is disconnected.";
+      return false;
+    }
+    const turn: AskTurn = { input, phase: "holding", playback, nextAudioAt: 0, startup: new AbortController() };
+    ask = turn;
+    repMic?.resetFrames?.();
+    replay?.setVolume(0.2);
+    holdBtn.setAttribute("aria-pressed", "true");
+    askStatus.textContent = interactive ? "Listening…" : "Opening microphone…";
+    void playback.resume().catch(() => {
+      if (ask === turn) cancelAsk("Could not play the private answer.");
+    });
+    if (!interactive) {
+      void micSource(ctx, (pcm) => {
+        if (ask === turn && turn.phase === "holding") socket?.sendAudio(2, pcm);
+      }, turn.startup.signal).then((capture) => {
+        if (ask !== turn || turn.phase !== "holding") return capture.stop();
+        turn.capture = capture;
+        askStatus.textContent = "Listening…";
+      }, (error: unknown) => {
+        if (ask === turn && turn.phase === "holding") cancelAsk(micErrorMessage(error));
+      });
+    }
+    return true;
+  }
+
+  function endAsk(input: "space" | number): void {
+    if (!ask || ask.input !== input) return;
+    ask.phase = "answering";
+    releaseAskMic(ask);
+    if (socket?.send({ type: "ask_end" })) askStatus.textContent = "Getting an answer…";
+    else cancelAsk("The call is disconnected.");
+  }
+
+  function onAskAudio(pcm: ArrayBuffer): void {
+    const turn = ask;
+    if (!turn || turn.phase !== "answering") return;
+    const audio = turn.playback;
+    const view = new DataView(pcm);
+    const buffer = audio.createBuffer(1, pcm.byteLength / 2, 24000);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
+    const source = audio.createBufferSource();
+    source.buffer = buffer;
+    source.connect(audio.destination);
+    source.onended = () => {
+      if (ask !== turn || turn.lastSource !== source) return;
+      turn.lastSource = undefined;
+      if (turn.phase === "finishing") {
+        askStatus.textContent = "";
+        finishAsk(turn);
+      }
+    };
+    turn.lastSource = source;
+    const start = Math.max(audio.currentTime, turn.nextAudioAt);
+    source.start(start);
+    turn.nextAudioAt = start + buffer.duration;
+    askStatus.textContent = "Playing answer…";
+  }
+
+  function onRepFrame(pcm: Int16Array): void {
+    if (!streaming) return;
+    if (ask?.phase === "holding") socket?.sendAudio(2, pcm);
+    else if (!ask) socket?.sendAudio(0, pcm);
+  }
+
+  holdBtn.addEventListener("pointerdown", (ev) => {
+    if (ev.button === 0 && startAsk(ev.pointerId)) holdBtn.setPointerCapture(ev.pointerId);
+  });
+  holdBtn.addEventListener("pointerup", (ev) => endAsk(ev.pointerId));
+  function cancelPointer(ev: PointerEvent): void {
+    if (ask?.input === ev.pointerId) cancelAsk();
+  }
+  holdBtn.addEventListener("pointercancel", cancelPointer);
+  holdBtn.addEventListener("lostpointercapture", cancelPointer);
+  holdBtn.addEventListener("contextmenu", (ev) => ev.preventDefault());
+  const askListenerOptions = { signal: askListeners.signal };
+  window.addEventListener("keydown", (ev) => {
+    if (ev.code !== "Space" || ev.ctrlKey || ev.altKey || ev.metaKey || ev.defaultPrevented) return;
+    if (ev.target !== holdBtn && ev.target instanceof HTMLElement &&
+        (ev.target.isContentEditable || ev.target.closest("button, a, input, textarea, select"))) return;
+    if (ask?.input === "space" || (!ev.repeat && startAsk("space"))) ev.preventDefault();
+  }, askListenerOptions);
+  window.addEventListener("keyup", (ev) => {
+    if (ev.code === "Space" && ask?.input === "space") {
+      ev.preventDefault();
+      endAsk("space");
+    }
+  }, askListenerOptions);
+  window.addEventListener("blur", () => cancelAsk(), askListenerOptions);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) cancelAsk();
+  }, askListenerOptions);
 
   const rowFor = (side: Side, id: string): Row => {
     let row = rows.get(id);
@@ -244,6 +409,22 @@ export function renderCall({ root, query }: RouteContext): View {
         onNote(ev.note, true);
         alertPanel.add(ev.note, ev.unfixed_s);
         break;
+      case "ask_transcript":
+        if (ask?.phase === "answering") askText.append(ev.text);
+        break;
+      case "ask_done":
+        if (!ask) break;
+        if (ask.phase === "answering" && ev.reason === "complete" && ask.lastSource) {
+          ask.phase = "finishing";
+        } else {
+          if (ask.phase !== "cancelled") {
+            askStatus.textContent = ev.reason === "empty" ? "Hold the button while you speak."
+              : ev.reason === "timeout" ? "The question timed out. Try again."
+              : ev.reason === "error" ? "Could not get a private answer. Try again." : "";
+          }
+          finishAsk(ask);
+        }
+        break;
       case "status":
         onStatus(ev);
         break;
@@ -255,6 +436,7 @@ export function renderCall({ root, query }: RouteContext): View {
   const showEnded = (message: string, reason: string | null) => {
     if (ended) return;
     ended = true;
+    askListeners.abort();
     alertPanel.setConnected(false);
     window.clearInterval(timer);
     replay?.stop();
@@ -292,6 +474,7 @@ export function renderCall({ root, query }: RouteContext): View {
       reconnecting.delete(ev.reason);
     } else if (!t0) {
       wentLive = true;
+      holdBtn.disabled = false;
       t0 = Date.now();
       timer = window.setInterval(tickClock, 1000);
     }
@@ -359,11 +542,16 @@ export function renderCall({ root, query }: RouteContext): View {
   /** Stops every microphone/tab track, the customer clip and the pacing timers. Safe to call twice. */
   function releaseAudio(): void {
     streaming = false;
+    holdBtn.disabled = true;
+    if (ask) finishAsk(ask);
+    askPanel.classList.add("hidden");
+    askText.textContent = "";
     captureStartup?.abort();
     clipId++;
     clipPlay?.stop();
     clipPlay = undefined;
     for (const c of captures.splice(0)) c.stop();
+    repMic = undefined;
   }
 
   function closeAudioContext(): void {
@@ -386,9 +574,10 @@ export function renderCall({ root, query }: RouteContext): View {
       return null;
     }
     socket = sock;
-    for (const type of ["transcript", "turn_closed", "note", "note_update", "alert", "status", "summary"] as const) {
+    for (const type of ["transcript", "turn_closed", "note", "note_update", "alert", "status", "summary", "ask_transcript", "ask_done"] as const) {
       sock.on(type, (event) => { if (socket === sock) onEvent(event); });
     }
+    sock.on("ask_audio", ({ pcm }) => { if (socket === sock) onAskAudio(pcm); });
     sock.on("close", (ev) => {
       if (socket !== sock) return;
       // Browsers report a rejected handshake (wrong ALLOWED_ORIGIN, server down) as 1006, not 1008.
@@ -513,11 +702,12 @@ export function renderCall({ root, query }: RouteContext): View {
     if (ended) return;
     let mic: Capture;
     try {
-      mic = await micSource(ctx, (pcm) => streaming && socket?.sendAudio(0, pcm), signal);
+      mic = await micSource(ctx, onRepFrame, signal);
     } catch (e) {
       throw new UserFacingError(micErrorMessage(e));
     }
     if (ended) return void mic.stop();
+    repMic = mic;
     captures.push(mic);
     talkClips = await Promise.all(
       script.steps.map((st) => (st.customer_clip ? wavSource(ctx, st.customer_clip) : Promise.resolve(undefined))));
@@ -563,7 +753,7 @@ export function renderCall({ root, query }: RouteContext): View {
     if (sharingStopped) throw stopped;
     let mic: Capture | void;
     try {
-      const openingMic = micSource(ctx, (pcm) => streaming && socket?.sendAudio(0, pcm), startup.signal).then((capture) => {
+      const openingMic = micSource(ctx, onRepFrame, startup.signal).then((capture) => {
         if (ended || sharingStopped) return void capture.stop();
         return capture;
       });
@@ -574,6 +764,7 @@ export function renderCall({ root, query }: RouteContext): View {
     }
     if (ended) return void mic?.stop();
     if (!mic) throw stopped;
+    repMic = mic;
     captures.push(mic);
     if (sharingStopped) throw stopped;
     const sock = connect();
@@ -604,6 +795,7 @@ export function renderCall({ root, query }: RouteContext): View {
   return {
     dispose() {
       ended = true;
+      askListeners.abort();
       window.clearInterval(timer);
       alertPanel.dispose();
       replay?.stop();

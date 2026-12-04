@@ -77,6 +77,8 @@ export type ServerEvent =
   | { type: "note"; note: Note }
   | { type: "note_update"; note_id: string; status: NoteStatus }
   | { type: "alert"; note: Note; unfixed_s: number }
+  | { type: "ask_transcript"; text: string }
+  | { type: "ask_done"; reason: "complete" | "timeout" | "empty" | "error" | "cancelled" }
   | { type: "status"; state: "live" | "reconnecting" | "ended"; reason: string | null }
   | { type: "summary"; summary: AfterCall };
 
@@ -86,7 +88,7 @@ export interface CloseInfo {
   clean: boolean;
 }
 
-export type SocketEvent = ServerEvent | CloseInfo;
+export type SocketEvent = ServerEvent | CloseInfo | { type: "ask_audio"; pcm: ArrayBuffer };
 
 export interface CallInfo {
   id: string;

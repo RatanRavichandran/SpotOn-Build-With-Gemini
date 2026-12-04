@@ -8,6 +8,8 @@ from google.genai import types
 
 import backend.call as call_module
 from agents.checker.agent import CallContext
+from agents.checker.store import MemoryStore
+from agents.checker.tools import make_tools
 from backend.call import CallDeps, CallSession, ManagerHub
 from backend.decide import Decider
 from backend.live_session import MAX_FAILURES, SYSTEM_INSTRUCTION, LiveFatalError, LiveTranscriber
@@ -44,17 +46,22 @@ class FakeLiveSession:
     def __init__(self, send_delay: float = 0.0, hang_close: bool = False):
         self.inbox: asyncio.Queue = asyncio.Queue()
         self.audio: list[bytes] = []
+        self.tool_responses: list[types.FunctionResponse] = []
         self.closed = False
         self.send_delay = send_delay
         self.hang_close = hang_close  # the first explicit close() never returns (half-open)
 
-    async def send_realtime_input(self, *, audio=None, **_):
+    async def send_realtime_input(self, *, audio=None, activity_start=None, activity_end=None, **_):
         if self.closed:
             raise ConnectionError("session closed")
         if self.send_delay:
             await asyncio.sleep(self.send_delay)
-        self.audio.append(audio.data)
-        assert audio.mime_type == "audio/pcm;rate=16000"
+        if audio is not None:
+            self.audio.append(audio.data)
+            assert audio.mime_type == "audio/pcm;rate=16000"
+
+    async def send_tool_response(self, *, function_responses):
+        self.tool_responses.extend(function_responses)
 
     async def receive(self):
         while True:
@@ -79,7 +86,7 @@ class FakeLive:
 
     def __init__(self, fail_connects: int = 0, error=lambda: ConnectionError("connect refused"),
                  prefill=None, **session_kw):
-        self.sessions: dict[str, list[FakeLiveSession]] = {"rep": [], "customer": []}
+        self.sessions: dict[str, list[FakeLiveSession]] = {"rep": [], "customer": [], "ask": []}
         self.connects: list[tuple[str, str, types.LiveConnectConfig]] = []
         self.fail_connects = fail_connects
         self.error = error
@@ -397,7 +404,6 @@ async def test_customer_audio_never_forwarded():
     rep_s.inbox.put_nowait(model_audio_msg())
     await h.session.on_audio(0, b"\x10" * 1280)
     await h.session.on_audio(1, b"\x11" * 1280)
-    await h.session.on_control({"type": "ask_start"})  # ask is not implemented yet: no crash
     await h.session.on_audio(2, b"\x12" * 1280)
     await h.session.on_control({"type": "ask_end"})
     await h.session.on_audio(3, b"\x13" * 1280)  # not a client channel
@@ -409,6 +415,84 @@ async def test_customer_audio_never_forwarded():
     assert not any(b[:1] == b"\x03" for b in h.bytes_sent)
     assert rep_s.audio == [b"\x10" * 1280] and cust_s.audio == [b"\x11" * 1280]
     assert {e["type"] for e in h.sent} <= {"status", "transcript", "turn_closed"}
+
+
+async def test_ask_audio_only_while_asking():
+    h = Harness()
+    manager = h.hub.subscribe("call-1")
+    await h.start()
+    try:
+        await h.session.on_audio(2, b"before")
+        await h.session.on_control({"type": "ask_start"})
+        await h.session.on_audio(2, b"held")
+        await until(lambda: h.live.sessions["ask"] and h.live.sessions["ask"][0].audio)
+        ask = h.live.sessions["ask"][0]
+        ask.inbox.put_nowait(model_audio_msg())
+        await asyncio.sleep(0)
+        assert h.bytes_sent == []
+
+        await h.session.on_control({"type": "ask_end"})
+        await h.session.on_audio(2, b"after release")
+        ask.inbox.put_nowait(types.LiveServerMessage(server_content=types.LiveServerContent(
+            output_transcription=types.Transcription(text="Seven days, unopened."))))
+        ask.inbox.put_nowait(complete_msg())
+        ask.inbox.put_nowait(model_audio_msg())
+        await until(lambda: h.events("ask_done"))
+        await h.session.on_audio(2, b"after answer")
+
+        assert h.bytes_sent == [b"\x03" + b"\x01\x02" * 480]
+        assert ask.audio == [b"held"] and ask.closed
+        assert h.events("ask_transcript") == [{"type": "ask_transcript", "text": "Seven days, unopened."}]
+        assert not h.events("transcript") and not h.logger.turns and not h.logger.checks
+        assert not h.live.sessions["rep"][0].audio and not h.live.sessions["customer"][0].audio
+        assert manager.empty()
+    finally:
+        await h.stop()
+
+
+async def test_ask_answers_with_live_tool_responses_from_store_data():
+    checker = FakeChecker()
+    checker.tools = make_tools(MemoryStore.from_seed("data/seed"), lambda _: [])
+    h = Harness(checker=checker)
+    await h.start()
+    try:
+        await h.session.on_control({"type": "ask_start"})
+        await h.session.on_audio(2, b"\x10\x00" * 640)
+        await h.session.on_control({"type": "ask_end"})
+        await until(lambda: h.live.sessions["ask"])
+        ask = h.live.sessions["ask"][0]
+        _, model, config = next(item for item in h.live.connects if item[0] == "ask")
+        assert model == settings.live_model and config.output_audio_transcription is not None
+        assert {tool.__name__ for tool in config.tools} >= {"get_product", "check_store_rules"}
+        ask.inbox.put_nowait(types.LiveServerMessage(tool_call=types.LiveServerToolCall(function_calls=[
+            types.FunctionCall(id="returns", name="check_store_rules",
+                               args={"statement_type": "returns", "text": "Return window on the Nova X?"}),
+        ])))
+        # The model finishes the tool-request turn before starting its spoken-answer turn.
+        ask.inbox.put_nowait(complete_msg())
+        await until(lambda: ask.tool_responses)
+        response, = ask.tool_responses
+        assert response.id == "returns" and response.name == "check_store_rules"
+        assert response.response["rules"][0]["text"] == "Returns within 7 days, box unopened"
+        ask.inbox.put_nowait(model_audio_msg())
+        ask.inbox.put_nowait(complete_msg())
+        await until(lambda: h.events("ask_done"))
+        assert h.events("ask_done") == [{"type": "ask_done", "reason": "complete"}]
+        assert h.bytes_sent == [b"\x03" + b"\x01\x02" * 480]
+    finally:
+        await h.stop()
+
+
+async def test_disconnect_closes_an_ask_waiting_for_an_answer():
+    h = Harness()
+    await h.start()
+    await h.session.on_control({"type": "ask_start"})
+    await h.session.on_audio(2, b"\x10\x00" * 640)
+    await h.session.on_control({"type": "ask_end"})
+    await until(lambda: h.live.sessions["ask"] and h.live.sessions["ask"][0].audio)
+    await h.stop("disconnect")
+    assert h.live.sessions["ask"][0].closed
+    assert not h.bytes_sent and not h.events("ask_done") and not h.logger.turns
 
 
 async def test_incomplete_turn_is_joined_with_the_next():

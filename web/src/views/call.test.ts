@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
-import { micSource, tabSource, type Capture } from "../audio/sources";
+import { micSource, startReplay, tabSource, wavSource, type Capture, type WavClip } from "../audio/sources";
 import { renderCall } from "./call";
 import { CallSocket } from "../ws";
 
@@ -9,7 +9,7 @@ vi.mock("../audio/capture", { spy: true });
 import { liveCaptureSupport, micSupport } from "../audio/capture";
 
 const ws = vi.hoisted(() => ({
-  on: vi.fn(), opened: vi.fn(), start: vi.fn(), send: vi.fn(), close: vi.fn(),
+  on: vi.fn(), opened: vi.fn(), start: vi.fn(), send: vi.fn(), close: vi.fn(), sendAudio: vi.fn(),
 }));
 vi.mock("../ws", () => ({
   backendUrl: () => "wss://example.test",
@@ -137,6 +137,94 @@ function liveTracks() {
   ws.opened.mockResolvedValue(undefined);
   return { tab, mic, stopSharing: () => onTabEnded() };
 }
+
+it("routes held space-bar speech to Ask and pauses rep input until the private answer ends", async () => {
+  const { root, view, start, closeAudio } = setup("live");
+  const { mic } = liveTracks();
+  ws.send.mockReturnValue(true);
+  const frame = new Int16Array([1]);
+  try {
+    start();
+    await vi.waitFor(() => expect(ws.start).toHaveBeenCalledOnce());
+    const onStatus = ws.on.mock.calls.find(([type]) => type === "status")![1];
+    onStatus({ type: "status", state: "live", reason: null });
+    const onRepFrame = vi.mocked(micSource).mock.calls[0][1];
+    onRepFrame(frame);
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Space" }));
+    onRepFrame(frame);
+    window.dispatchEvent(new KeyboardEvent("keyup", { code: "Space" }));
+    onRepFrame(frame);
+    expect(ws.send.mock.calls).toEqual([[{ type: "ask_start" }], [{ type: "ask_end" }]]);
+    expect(ws.sendAudio.mock.calls).toEqual([[0, frame], [2, frame]]);
+
+    const onText = ws.on.mock.calls.find(([type]) => type === "ask_transcript")![1];
+    const onDone = ws.on.mock.calls.find(([type]) => type === "ask_done")![1];
+    onText({ type: "ask_transcript", text: "Seven days, unopened." });
+    onDone({ type: "ask_done", reason: "complete" });
+    onRepFrame(frame);
+    expect(root.textContent).toContain("Only you hear this");
+    expect(root.textContent).toContain("Seven days, unopened.");
+    expect(root.querySelector(".transcript")?.textContent).toBe("");
+    expect(ws.sendAudio.mock.calls).toEqual([[0, frame], [2, frame], [0, frame]]);
+    expect(closeAudio).toHaveBeenCalledOnce();
+    expect(mic.stop).not.toHaveBeenCalled();
+  } finally {
+    view.dispose?.();
+  }
+});
+
+it("keeps replay ducked until the private audio finishes playing", async () => {
+  const mic = { stop: vi.fn() };
+  vi.mocked(micSource).mockResolvedValue(mic);
+  vi.mocked(wavSource).mockResolvedValue({} as WavClip);
+  const replay = { stop: vi.fn(), setVolume: vi.fn(), done: new Promise<void>(() => {}) };
+  vi.mocked(startReplay).mockReturnValue(replay);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [{ id: "demo" }] }));
+  const contexts: TestAudioContext[] = [];
+  const samples = new Float32Array(1);
+  const source = { connect: vi.fn(), start: vi.fn(), onended: () => {} };
+  class TestAudioContext {
+    state = "running";
+    currentTime = 1;
+    destination = {};
+    createBuffer = vi.fn(() => ({ duration: 1 / 24000, getChannelData: () => samples }));
+    createBufferSource = vi.fn(() => source);
+    constructor() { contexts.push(this); }
+    async resume() {}
+    async close() { this.state = "closed"; }
+  }
+  vi.stubGlobal("AudioContext", TestAudioContext);
+  ws.opened.mockResolvedValue(undefined);
+  ws.send.mockReturnValue(true);
+  const root = document.createElement("div");
+  const view = renderCall({ root, params: {}, query: new URLSearchParams({ mode: "replay", script: "demo" }) });
+  try {
+    await vi.waitFor(() => expect(startReplay).toHaveBeenCalledOnce());
+    const onStatus = ws.on.mock.calls.find(([type]) => type === "status")![1];
+    onStatus({ type: "status", state: "live", reason: null });
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Space" }));
+    await Promise.resolve(); // the microphone grant resolves while Space is held
+    expect(replay.setVolume.mock.calls).toEqual([[0.2]]);
+    window.dispatchEvent(new KeyboardEvent("keyup", { code: "Space" }));
+    expect(mic.stop).toHaveBeenCalledOnce();
+
+    const onAudio = ws.on.mock.calls.find(([type]) => type === "ask_audio")![1];
+    const onDone = ws.on.mock.calls.find(([type]) => type === "ask_done")![1];
+    onAudio({ type: "ask_audio", pcm: new Uint8Array([0, 192]).buffer });
+    onDone({ type: "ask_done", reason: "complete" });
+    expect(contexts[0].createBuffer).not.toHaveBeenCalled();
+    expect(contexts[1].createBuffer).toHaveBeenCalledWith(1, 1, 24000);
+    expect(samples[0]).toBe(-0.5);
+    expect(source.connect).toHaveBeenCalledWith(contexts[1].destination);
+    expect(replay.setVolume.mock.calls).toEqual([[0.2]]);
+    expect(contexts[1].state).toBe("running");
+    source.onended();
+    expect(replay.setVolume.mock.calls).toEqual([[0.2], [1]]);
+    expect(contexts[1].state).toBe("closed");
+  } finally {
+    view.dispose?.();
+  }
+});
 
 it("rejects a live start when sharing stops while microphone permission is pending", async () => {
   const { root, view, start, closeAudio } = setup("live");

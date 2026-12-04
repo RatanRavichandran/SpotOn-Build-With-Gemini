@@ -18,6 +18,7 @@ export async function wavSource(ctx: AudioContext, url: string): Promise<WavClip
 
 export interface Replay {
   done: Promise<void>; // resolves when the last frame is sent and the audio has played out
+  setVolume(volume: number): void;
   stop(): void;
 }
 
@@ -33,10 +34,12 @@ export function startReplay(
   onFrame: (channel: Channel, pcm: Int16Array) => void,
 ): Replay {
   const startAt = ctx.currentTime + 0.25;
+  const gain = ctx.createGain();
+  gain.connect(ctx.destination);
   const nodes = clips.map(({ clip }) => {
     const node = ctx.createBufferSource();
     node.buffer = clip.buffer;
-    node.connect(ctx.destination);
+    node.connect(gain);
     node.start(startAt);
     return node;
   });
@@ -59,6 +62,7 @@ export function startReplay(
 
   return {
     done,
+    setVolume(volume) { gain.gain.value = volume; },
     stop() {
       window.clearTimeout(timer);
       for (const n of nodes) {
@@ -68,12 +72,14 @@ export function startReplay(
           /* already finished */
         }
       }
+      gain.disconnect();
       finish();
     },
   };
 }
 
 export interface Capture {
+  resetFrames?(): void;
   stop(): void;
 }
 
@@ -108,7 +114,10 @@ async function streamSource(
       await loadModule;
     }
     const node = new AudioWorkletNode(ctx, "pcm-framer");
-    node.port.onmessage = (e: MessageEvent<Int16Array>) => onFrame(e.data);
+    let generation = 0;
+    node.port.onmessage = (e: MessageEvent<{ pcm: Int16Array; generation: number }>) => {
+      if (e.data.generation === generation) onFrame(e.data.pcm);
+    };
     const src = ctx.createMediaStreamSource(stream);
     // Some browsers only pull a worklet that reaches the destination; a muted gain keeps it silent.
     const mute = ctx.createGain();
@@ -117,6 +126,7 @@ async function streamSource(
     node.connect(mute);
     mute.connect(ctx.destination);
     return {
+      resetFrames() { node.port.postMessage(++generation); },
       stop() {
         node.port.onmessage = null;
         src.disconnect();
@@ -173,7 +183,9 @@ export async function tabSource(
   signal?: AbortSignal,
 ): Promise<Capture> {
   signal?.throwIfAborted();
-  const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+  // Keep the Spot On tab's private answer out of the customer capture picker.
+  const options = { audio: true, video: true, selfBrowserSurface: "exclude" } as const;
+  const stream = await navigator.mediaDevices.getDisplayMedia(options);
   if (signal?.aborted) {
     stream.getTracks().forEach((track) => track.stop());
     signal.throwIfAborted();

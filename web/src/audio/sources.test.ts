@@ -12,11 +12,13 @@ it.each(["monitor", "window", undefined])("stops every track when a %s share con
     getTracks: () => [video, audio],
     removeTrack: vi.fn(),
   };
-  vi.stubGlobal("navigator", { mediaDevices: { getDisplayMedia: vi.fn().mockResolvedValue(stream) } });
+  const getDisplayMedia = vi.fn().mockResolvedValue(stream);
+  vi.stubGlobal("navigator", { mediaDevices: { getDisplayMedia } });
   const addModule = vi.fn().mockRejectedValue(new Error("worklet must not start"));
   const ctx = { audioWorklet: { addModule } } as unknown as AudioContext;
 
   await expect(tabSource(ctx, vi.fn(), vi.fn())).rejects.toMatchObject({ name: "NotBrowserTabError" });
+  expect(getDisplayMedia).toHaveBeenCalledWith({ audio: true, video: true, selfBrowserSurface: "exclude" });
   expect(video.stop).toHaveBeenCalledOnce();
   expect(audio.stop).toHaveBeenCalledOnce();
   expect(addModule).not.toHaveBeenCalled();

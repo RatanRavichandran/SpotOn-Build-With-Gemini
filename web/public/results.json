@@ -1,0 +1,69 @@
+{
+  "generated": "2026-12-04T20:35:30+00:00",
+  "measured_on": "2026-12-04",
+  "warnings": [],
+  "note": "Measured on 12 scripted calls, 4 Dec 2026",
+  "cost_basis": "Estimate: about $0.04 of model cost per call-minute (deck slide 10), at 88 INR per USD. Not metered.",
+  "levels": {
+    "off": {
+      "calls": 12,
+      "mistakes_planted": 18,
+      "mistakes_found": 18,
+      "right_result": 18,
+      "false_alarms": 3,
+      "false_alarms_per_call": 0.25,
+      "latency_p50_ms": 2994.0,
+      "latency_p90_ms": 4355.0,
+      "stage_ms": {
+        "turn": 721,
+        "spot": 1192,
+        "check": 1179,
+        "push": 0
+      },
+      "fixes_expected": 6,
+      "fixes_noticed": 6,
+      "minutes": 11.5,
+      "cost_per_min_inr": 3.52
+    },
+    "busy": {
+      "calls": 12,
+      "mistakes_planted": 18,
+      "mistakes_found": 11,
+      "right_result": 11,
+      "false_alarms": 2,
+      "false_alarms_per_call": 0.17,
+      "latency_p50_ms": 2516.0,
+      "latency_p90_ms": 3661.8,
+      "stage_ms": {
+        "turn": 719,
+        "spot": 992,
+        "check": 991,
+        "push": 0
+      },
+      "fixes_expected": 6,
+      "fixes_noticed": 2,
+      "minutes": 11.5,
+      "cost_per_min_inr": 3.52
+    },
+    "very_busy": {
+      "calls": 12,
+      "mistakes_planted": 18,
+      "mistakes_found": 8,
+      "right_result": 8,
+      "false_alarms": 3,
+      "false_alarms_per_call": 0.25,
+      "latency_p50_ms": 2350.0,
+      "latency_p90_ms": 3026.0,
+      "stage_ms": {
+        "turn": 517,
+        "spot": 825,
+        "check": 997,
+        "push": 0
+      },
+      "fixes_expected": 6,
+      "fixes_noticed": 2,
+      "minutes": 11.5,
+      "cost_per_min_inr": 3.52
+    }
+  }
+}

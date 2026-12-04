@@ -15,6 +15,7 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 import time
 import uuid
 import wave
@@ -158,6 +159,9 @@ async def run_calls(args) -> None:
 
 
 def main() -> None:
+    # Windows consoles default to cp1252; a rupee sign in a note must not kill the receiver.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--url", default="ws://localhost:8080", help="backend base ws(s):// URL")
     ap.add_argument("--wav-rep", help="rep side, 16 kHz mono 16-bit WAV")

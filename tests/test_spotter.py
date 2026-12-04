@@ -140,3 +140,42 @@ async def test_spot_babble_fragment():
 async def test_spot_needs_more_context():
     res = await _live_spotter().spot(turn(text="The Nova X is"), [], "c-1")
     assert res.needs_more_context is True
+
+
+def test_detail_coercion_allow_list():
+    from backend.spotter import _RawStatement
+
+    def d(k, v):
+        return _RawStatement(type="X", text="x", details=[{"key": k, "value": v}]).details_dict()[k]
+
+    assert d("pincode", "560034") == "560034"
+    assert d("price", "39,999") == 39999
+    assert d("price", "₹ 39,999") == 39999
+    assert d("storage", "256") == 256
+    assert d("storage", "²") == "²"
+    assert d("product_id", "123") == "123"
+
+
+async def _coro(v):
+    return v
+
+
+def _client_returning(text):
+    return SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(
+        generate_content=lambda **kw: _coro(SimpleNamespace(text=text)))))
+
+
+async def _raise(**kw):
+    raise RuntimeError("api down")
+
+
+@pytest.mark.parametrize("client", [
+    _client_returning("{not json"),
+    _client_returning(None),
+    _client_returning('{"statements": 3}'),
+    SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=_raise))),
+], ids=["bad_json", "none_text", "schema_error", "client_raises"])
+async def test_failures_give_empty_result(client):
+    spotter = Spotter(client, load_pack("electronics"), settings, CATALOG_HINT)
+    res = await spotter.spot(turn(), [], "c-1")
+    assert res.statements == [] and res.needs_more_context is False

@@ -4,14 +4,7 @@ from backend.decide import Decider
 from backend.models import CheckResult
 from config.pack import load_pack
 from config.settings import settings
-
-
-class FakeClock:
-    def __init__(self, t=0.0):
-        self.t = t
-
-    def __call__(self):
-        return self.t
+from tests.conftest import FakeClock
 
 
 @pytest.fixture

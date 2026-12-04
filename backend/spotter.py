@@ -6,12 +6,31 @@ model=..., contents=..., config=...)` returning an object with `.text`
 text (e.g. product ids) so this module stays domain-agnostic.
 """
 import json
+import logging
+import re
 from dataclasses import dataclass, field
 
 from google.genai import types
 from pydantic import BaseModel
 
 from backend.models import Statement, Turn
+
+
+log = logging.getLogger(__name__)
+
+# Only these detail keys are coerced to int; every other key stays a string verbatim.
+NUMERIC_KEYS = frozenset({"storage", "price", "amount", "months", "count",
+                          "battery_mah", "return_days", "warranty_months"})
+
+
+def _coerce(key: str, value: str):
+    if key not in NUMERIC_KEYS:
+        return value
+    cleaned = re.sub(r"[,\s₹$]|rs\.?|inr", "", value.strip(), flags=re.I)
+    try:
+        return int(cleaned)
+    except ValueError:
+        return value
 
 
 class _Detail(BaseModel):
@@ -28,8 +47,7 @@ class _RawStatement(BaseModel):
     def details_dict(self) -> dict:
         out: dict = {}
         for d in self.details:
-            v = d.value.strip()
-            out[d.key] = int(v) if v.isdigit() else v
+            out[d.key] = _coerce(d.key, d.value)
         return out
 
 
@@ -95,12 +113,16 @@ class Spotter:
             response_schema=_RawResult,
             temperature=0.0,
         )
-        resp = await self.client.aio.models.generate_content(
-            model=self.settings.spot_model,
-            contents=self._contents(turn, history, customer_id),
-            config=config,
-        )
-        raw = _RawResult.model_validate(json.loads(resp.text))
+        try:
+            resp = await self.client.aio.models.generate_content(
+                model=self.settings.spot_model,
+                contents=self._contents(turn, history, customer_id),
+                config=config,
+            )
+            raw = _RawResult.model_validate(json.loads(resp.text))
+        except Exception as e:  # CancelledError is a BaseException and still propagates
+            log.warning("spotter failed for turn %s: %r", turn.id, e)
+            return SpotResult(statements=[], needs_more_context=False)
         customer_side = turn.side != "rep"
         out: list[Statement] = []
         for r in raw.statements:

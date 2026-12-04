@@ -1,5 +1,5 @@
 from backend.turns import TurnGrouper
-from tests.test_decide import FakeClock
+from tests.conftest import FakeClock
 
 
 def make(side="rep"):

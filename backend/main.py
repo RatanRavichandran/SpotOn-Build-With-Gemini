@@ -87,8 +87,11 @@ async def _run_then_close(ws: WebSocket, session: CallSession) -> None:
         pass  # already closed
 
 
-async def _finish_call(session: CallSession, run_task: asyncio.Task) -> None:
-    await session.end("disconnect")  # waits instead if the call already ended (end msg, cap)
+async def _finish_call(session: CallSession, run_task: asyncio.Task, hub: ManagerHub) -> None:
+    try:
+        await session.end("disconnect")  # waits instead if the call already ended (end msg, cap)
+    finally:
+        hub.unregister(session.call_id, session)
     await asyncio.gather(run_task, return_exceptions=True)
 
 
@@ -183,13 +186,14 @@ def create_app(settings=default_settings,
         # a server-generated ID so reusing a public route cannot expose a prior call's record.
         record_id = str(uuid4()) if deps.action_store is not None else call_id
         session = CallSession(call_id, start, ws.send_json, ws.send_bytes, deps, record_id=record_id)
-        hub.register(call_id, session)
+        if not hub.register(call_id, session):
+            await ws.close(code=POLICY_VIOLATION)
+            return
         run_task = asyncio.create_task(_run_then_close(ws, session))
         try:
             await _pump(ws, session)  # until the client disconnects or the call has ended
         finally:  # nothing awaited here: the handler may already be cancelled
-            hub.unregister(call_id, session)
-            _background(_finish_call(session, run_task))
+            _background(_finish_call(session, run_task, hub))
 
     @app.websocket("/ws/manager/{call_id}")
     async def manager_ws(ws: WebSocket, call_id: str):

@@ -33,6 +33,7 @@ MANAGER_EVENTS = frozenset({"alert", "note_update", "summary"})
 ASK_EVENTS = frozenset({"ask_transcript", "ask_done"})
 MAX_CHECKS = 4
 CLOSE_TIMEOUT_S = 2.0
+SUMMARY_SEND_RESERVE_S = 0.05
 ASK_HOLD_TIMEOUT_S = 45.0
 ASK_ANSWER_TIMEOUT_S = 20.0
 ASK_BUFFER_FRAMES = 250  # 10 seconds at 40 ms/frame, while opening or backlogged
@@ -91,8 +92,11 @@ class ManagerHub:
         for q in self._subs.get(call_id, ()):
             q.put_nowait(event)
 
-    def register(self, call_id: str, session: "CallSession") -> None:
+    def register(self, call_id: str, session: "CallSession") -> bool:
+        if call_id in self._sessions:
+            return False
         self._sessions[call_id] = session
+        return True
 
     def unregister(self, call_id: str, session: "CallSession") -> None:
         if self._sessions.get(call_id) is session:
@@ -221,25 +225,36 @@ class CallSession:
             self._end_done.set()
 
     async def _shutdown(self, reason: str, deadline: float) -> None:
+        loop = asyncio.get_running_loop()
+        status_by = deadline - SUMMARY_SEND_RESERVE_S
+        cleanup_by = min(status_by - SUMMARY_SEND_RESERVE_S, loop.time() + CLOSE_TIMEOUT_S)
         try:
             closing = asyncio.gather(*(tr.close() for tr in self._transcribers.values()),
                                      return_exceptions=True)
-            try:  # a half-open socket must not delay finish_call
-                await asyncio.wait_for(closing, CLOSE_TIMEOUT_S)
-            except TimeoutError:
-                log.warning("closing live sessions timed out for %s", self.call_id)
+            try:
+                await asyncio.wait([closing], timeout=max(0.0, cleanup_by - loop.time()))
+            finally:
+                if not closing.done():
+                    log.warning("closing live sessions timed out for %s", self.call_id)
+                    closing.cancel()
+                    closing.add_done_callback(lambda future: future.exception() if not future.cancelled() else None)
             me = asyncio.current_task()
             others = [t for t in list(self._tasks) if t is not me]
             for t in others:
                 t.cancel()
             if others:
-                await asyncio.wait(others)
+                await asyncio.wait(others, timeout=max(0.0, cleanup_by - loop.time()))
         finally:
             duration = self.clock() - self._t0 if self._t0 is not None else 0.0
             record = self._safe_log("finish_call", ended_by=reason, duration_s=duration)
-        while not self._outbox.empty():  # events queued before the sender was cancelled
-            await self._safe_send(self._outbox.get_nowait())
-        await self._safe_send({"type": "status", "state": "ended", "reason": reason})
+        drain_by = min(status_by - SUMMARY_SEND_RESERVE_S, loop.time() + CLOSE_TIMEOUT_S)
+        try:
+            async with asyncio.timeout_at(drain_by):
+                while loop.time() < drain_by and not self._outbox.empty():
+                    await self._safe_send(self._outbox.get_nowait())
+        except TimeoutError:
+            log.debug("outbox drain timed out for %s", self.call_id)
+        await self._send_before({"type": "status", "state": "ended", "reason": reason}, status_by)
         if self.deps.after_call is not None or self.deps.action_store is not None:
             await self._send_summary(record, deadline, reason)
 
@@ -247,7 +262,7 @@ class CallSession:
         summary = fallback_summary(record)
         action_store = self.deps.action_store if reason != "disconnect" else None
         # Reserve time for issuing approval capabilities and sending the result within the call budget.
-        send_by = deadline - 0.05
+        send_by = deadline - SUMMARY_SEND_RESERVE_S
         agent_by = send_by - (1.0 if action_store is not None else 0.0)
         loop = asyncio.get_running_loop()
         if (self.deps.after_call is not None and loop.time() < agent_by
@@ -272,7 +287,7 @@ class CallSession:
                 ev = {**ev, "action": action}
             except Exception as error:
                 log.warning("after-call approvals unavailable for %s (%s)", self.record_id, type(error).__name__)
-        await self._safe_send(ev)
+        await self._send_before(ev, deadline)
 
     # ------------------------------------------------------------------ inputs
     async def on_audio(self, channel: int, pcm: bytes) -> None:
@@ -515,6 +530,15 @@ class CallSession:
                 await self.send_json(event)
         except Exception as e:  # socket already gone: the call still finishes cleanly
             log.debug("send failed for %s (%s)", self.call_id, type(e).__name__)
+
+    async def _send_before(self, event: dict, deadline: float) -> None:
+        if asyncio.get_running_loop().time() >= deadline:
+            return
+        try:
+            async with asyncio.timeout_at(deadline):
+                await self._safe_send(event)
+        except TimeoutError:
+            log.debug("sending %s timed out for %s", event["type"], self.call_id)
 
     def _safe_log(self, method: str, *args, **kwargs) -> Any:
         try:

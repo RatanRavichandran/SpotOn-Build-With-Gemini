@@ -69,6 +69,47 @@ async def test_end_falls_back_to_logger_counts_when_engine_stalls(monkeypatch):
     assert {draft["kind"] for draft in summary["drafts"]} == {"crm_note", "review_case", "follow_up"}
 
 
+async def test_end_keeps_budget_for_terminal_events_when_outbox_send_stalls(monkeypatch):
+    monkeypatch.setattr("backend.call.AFTER_CALL_TIMEOUT_S", 0.2)
+
+    async def send(event):
+        if event["type"] == "note":
+            await asyncio.Event().wait()
+        h.sent.append(event)
+
+    async def unavailable(_):
+        return None
+
+    h = Harness(after_call=unavailable)
+    h.session.send_json = send
+    h.session._outbox.put_nowait({"type": "note"})
+    await asyncio.wait_for(h.session.end("user"), 0.45)
+    assert [event["type"] for event in h.sent] == ["status", "summary"]
+
+
+async def test_end_keeps_budget_when_a_cancelled_worker_delays_cleanup(monkeypatch):
+    monkeypatch.setattr("backend.call.AFTER_CALL_TIMEOUT_S", 0.2)
+    h = Harness(after_call=lambda _: asyncio.sleep(0))
+    await h.start()
+    running, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_cleanup():
+        try:
+            running.set()
+            await asyncio.Event().wait()
+        finally:
+            await release.wait()
+
+    h.session._spawn(slow_cleanup())
+    await running.wait()
+    try:
+        await asyncio.wait_for(h.session.end("user"), 0.45)
+        assert [event["type"] for event in h.sent[-2:]] == ["status", "summary"]
+    finally:
+        release.set()
+        await h.task
+
+
 def test_agent_tool_reads_only_its_own_completed_call_and_omits_private_transcript(monkeypatch):
     from agents.after_call import agent
 

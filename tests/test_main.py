@@ -99,6 +99,22 @@ def test_socket_close_ends_call_as_disconnect(a):
     assert all(s.closed for side in ("rep", "customer") for s in a.live.sessions[side])
 
 
+def test_duplicate_rep_socket_leaves_the_incumbent_registered(a):
+    with a.client.websocket_connect("/ws/call/same") as original:
+        original.send_json(START)
+        assert original.receive_json()["state"] == "live"
+        incumbent = a.client.app.state.hub.session("same")
+        with a.client.websocket_connect("/ws/call/same") as duplicate:
+            duplicate.send_json(START)
+            with pytest.raises(WebSocketDisconnect) as err:
+                duplicate.receive_json()
+            assert err.value.code == 1008
+        assert a.client.app.state.hub.session("same") is incumbent
+        original.send_json({"type": "end"})
+        assert original.receive_json()["state"] == "ended"
+        assert original.receive_json()["type"] == "summary"
+
+
 def test_catalog_hint_lists_store_products():
     products = [{"id": "p-1", "name": "Phone One"}, {"id": "p-2", "name": "Tab Two"}]
     assert catalog_hint(products) == "Product ids: p-1 (Phone One), p-2 (Tab Two)."

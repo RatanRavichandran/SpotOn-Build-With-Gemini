@@ -16,6 +16,9 @@ import asyncio
 import json
 import os
 import sys
+from pathlib import Path as _P
+
+sys.path.insert(0, str(_P(__file__).resolve().parent.parent))  # `scripts.*` imports when run as a script
 import time
 import uuid
 import wave
@@ -104,6 +107,14 @@ async def replay(args) -> list[dict]:
         await ws.send(json.dumps(start))
 
         async def printer():
+            try:
+                await _receive()
+            except Exception as exc:  # a dropped socket keeps what was received so far
+                if "ConnectionClosed" not in type(exc).__name__:
+                    raise
+                print(f"[socket closed: {type(exc).__name__}]", flush=True)
+
+        async def _receive():
             async for msg in ws:
                 if isinstance(msg, bytes):
                     continue  # ask audio: not used by replay
@@ -120,7 +131,11 @@ async def replay(args) -> list[dict]:
         recv = asyncio.create_task(printer())
         await asyncio.gather(*(stream(ws, pcm, ch) for pcm, ch in streams))
         await asyncio.sleep(args.tail_s)  # let the last turns get checked
-        await ws.send(json.dumps({"type": "end"}))
+        try:
+            await ws.send(json.dumps({"type": "end"}))
+        except Exception as exc:
+            if "ConnectionClosed" not in type(exc).__name__:
+                raise
         try:
             await asyncio.wait_for(recv, SUMMARY_TIMEOUT_S)
         except TimeoutError:
@@ -155,7 +170,12 @@ async def run_test_call(args, script_id: str) -> Path:
 async def run_calls(args) -> None:
     ids = sorted(p.stem for p in CALLS_DIR.glob("*.json")) if args.call == "all" else [args.call]
     for script_id in ids:
-        await run_test_call(args, script_id)
+        for attempt in (1, 2):  # one retry: a flaky socket must not lose a measurement
+            try:
+                await run_test_call(args, script_id)
+                break
+            except Exception as exc:
+                print(f"{script_id} attempt {attempt} failed: {type(exc).__name__}: {exc}", flush=True)
 
 
 def main() -> None:

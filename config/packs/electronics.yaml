@@ -1,0 +1,79 @@
+customer_side_types: [CUSTOMER_FACT]
+
+domain_prompt: >-
+  This is a call at Volt Electronics, a retail electronics store. The rep's
+  statements are checkable factual claims about price, offers, exchange,
+  delivery, stock, warranty, returns and specs. The customer may state facts
+  about their own purchases, which should be checked against their records.
+  Chit-chat, opinions and questions are not claims.
+
+vocab:
+  - Nova X 5G
+  - Nova Lite
+  - Orbit Pro
+  - Volt Book 14
+  - Volt Book Pro 16
+  - Volt Buds
+  - no-cost EMI
+  - exchange bonus
+  - Koramangala
+  - HDFC Bank
+  - ICICI Bank
+  - Axis Bank
+  - kitna
+  - milega
+  - wapas
+  - abhi
+  - chahiye
+  - haan
+  - nahi
+  - EMI
+  - kab
+  - paisa
+
+statement_types:
+  PRICE:
+    seriousness: HIGH
+    checked_against: [catalog]
+    key_fields: [product_id]
+    example: "The Nova X 5G is 49,999 rupees."
+  OFFER:
+    seriousness: HIGH
+    checked_against: [offers]
+    key_fields: [product_id, card_type, bank]
+    example: "You get no-cost EMI on any credit card."
+  EXCHANGE:
+    seriousness: HIGH
+    checked_against: [exchange_policy]
+    key_fields: [old_model, condition]
+    example: "I can give you 15,000 off for your old phone in any condition."
+  DELIVERY:
+    seriousness: MEDIUM
+    checked_against: [delivery_zones]
+    key_fields: [pincode]
+    example: "We can deliver to 560034 tomorrow."
+  STOCK:
+    seriousness: MEDIUM
+    checked_against: [inventory]
+    key_fields: [product_id, colour, storage, store]
+    example: "The 256 GB black Nova X 5G is in stock at Koramangala."
+  WARRANTY:
+    seriousness: MEDIUM
+    checked_against: [warranty_policy]
+    key_fields: [product_id]
+    example: "It comes with a two-year warranty."
+  RETURNS:
+    seriousness: MEDIUM
+    checked_against: [returns_policy]
+    key_fields: [product_id]
+    example: "You can return it within 30 days."
+  SPEC:
+    seriousness: LOW
+    checked_against: [catalog]
+    key_fields: [product_id, spec]
+    example: "The Volt Book 14 has 16 GB of RAM."
+  CUSTOMER_FACT:
+    seriousness: MEDIUM
+    checked_against: [customer_records]
+    key_fields: [customer_id, fact]
+    example: "I bought the Orbit Pro from your store last month."

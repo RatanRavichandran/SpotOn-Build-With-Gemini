@@ -1,0 +1,11 @@
+[project]
+name = "spot-on"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-m 'not live'"
+pythonpath = ["."]
+markers = ["live: hits real Google services (run with: pytest -m live)"]

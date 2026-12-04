@@ -1,0 +1,15 @@
+pydantic>=2
+pydantic-settings
+PyYAML
+fastapi
+uvicorn[standard]
+google-genai
+google-adk
+google-cloud-firestore
+google-cloud-bigquery
+google-cloud-discoveryengine
+google-cloud-aiplatform[agent_engines]
+pytest
+pytest-asyncio
+numpy
+soundfile

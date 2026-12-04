@@ -1,0 +1,32 @@
+from pydantic import AliasChoices, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
+
+    project: str = Field("", validation_alias=AliasChoices("GOOGLE_CLOUD_PROJECT", "project"))
+    location: str = Field("asia-south1", validation_alias=AliasChoices("GOOGLE_CLOUD_LOCATION", "location"))
+    live_model: str = "gemini-3.8-live"
+    spot_model: str = "gemini-3.5-flash-lite"
+    check_model: str = "gemini-3.8-flash"
+    use_vertex: bool = Field(True, validation_alias=AliasChoices("GOOGLE_GENAI_USE_VERTEXAI", "use_vertex"))
+    vais_datastore_id: str = ""
+    bq_dataset: str = "spot_on"
+
+    turn_silence_ms: int = 700
+    max_joins: int = 2
+    context_turns: int = 6
+    confidence_floor: float = 0.6
+    dedupe_s: int = 60
+    alert_s: int = 20
+    call_cap_s: int = 300
+    calls_per_ip_hour: int = 3
+    max_concurrent: int = 5
+
+    allowed_origin: str = ""
+    after_call_agent_id: str = ""
+    analyst_agent_id: str = ""
+
+
+settings = Settings()

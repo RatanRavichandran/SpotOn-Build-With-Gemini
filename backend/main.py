@@ -69,6 +69,9 @@ def build_deps(settings, hub: ManagerHub) -> CallDeps:
     client = make_genai_client(settings)
     store = FirestoreStore(settings.project)
     hint = catalog_hint(store.query("products"))
+    after_call = AfterCallClient(settings) if settings.after_call_agent_id else None
+    if after_call:
+        _background(after_call.warm())  # the managed engine handle is slow when cold
     checker = Checker(make_tools(store, vais_search), pack, settings)  # shared across calls
     return CallDeps(
         spotter=lambda: Spotter(client, pack, settings, catalog_hint=hint),  # one per call
@@ -76,7 +79,7 @@ def build_deps(settings, hub: ManagerHub) -> CallDeps:
         decider_factory=lambda clock: Decider(pack, settings, clock),
         live_factory=lambda side: client.aio.live.connect,
         logger=CallLogger(store, make_bq_insert(settings.project, settings.bq_dataset)),
-        after_call=AfterCallClient(settings).summarize if settings.after_call_agent_id else None,
+        after_call=after_call.summarize if after_call else None,
         action_store=store,
         settings=settings, vocab=pack.vocab, hub=hub,
     )
@@ -132,6 +135,10 @@ def create_app(settings=default_settings,
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        if deps_factory is None and settings.project:
+            from agents.checker.agent import warm_up
+
+            _background(asyncio.to_thread(warm_up, settings))  # credentials cost ~2 s when cold
         yield
         flush = getattr(built[0].logger, "flush", None) if built else None
         if flush is not None:  # let queued log writes finish, bounded

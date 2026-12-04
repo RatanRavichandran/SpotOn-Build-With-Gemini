@@ -10,6 +10,11 @@ class Settings(BaseSettings):
     project: str = Field("", validation_alias=AliasChoices("GOOGLE_CLOUD_PROJECT", "project"))
     location: str = Field("asia-south1", validation_alias=AliasChoices("GOOGLE_CLOUD_LOCATION", "location"))
     check_location: str = "global"
+    # The checker asks this fast model first (regional), and the slower check_model if it fails or stalls.
+    check_fast_model: str = "gemini-3.5-flash-lite"
+    check_fast_location: str = "asia-south1"
+    check_hedge_s: float = 1.0
+    check_engine: str = "direct"  # "direct": records looked up in code + one model call; "adk": the tool loop
     live_model: str = "gemini-3.8-live"
     spot_model: str = "gemini-3.5-flash-lite"
     check_model: str = "gemini-3.8-flash"

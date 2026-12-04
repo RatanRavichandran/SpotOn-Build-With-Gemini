@@ -361,7 +361,7 @@ class _FakeAdkRunner:
 
 def _adk_checker(tools, pack, mode, **kw):
     sessions = _FakeSessions(kw.pop("fail_delete", False))
-    c = Checker(tools, pack, settings, **kw)
+    c = Checker(tools, pack, settings.model_copy(update={"check_engine": "adk"}), **kw)
     c._adk["en"] = _FakeAdkRunner(mode, sessions)
     return c, sessions
 
@@ -388,3 +388,136 @@ async def test_delete_failure_does_not_mask_result(tools, pack):
     c, s = _adk_checker(tools, pack, "ok", fail_delete=True)
     r = await c.check(_stmt(), CTX)
     assert r.result == "WRONG" and len(s.deleted) == 1
+
+
+# ---------------------------------------------------------------- direct (one model call) engine
+VERDICT = {"result": "WRONG", "confidence": 0.95, "seriousness": "HIGH",
+           "sources": [{"from": "products", "record": "nova-x-5g", "field": "price", "value": "42999"}],
+           "right_fact": "The Nova X 5G costs 42,999.", "say_this": "It is 42,999."}
+
+
+class FakeModels:
+    def __init__(self, *replies):
+        self.replies, self.calls = list(replies), []
+
+    async def generate_content(self, *, model, contents, config):
+        self.calls.append({"model": model, "contents": contents, "config": config})
+        r = self.replies.pop(0)
+        if isinstance(r, BaseException):
+            raise r
+        return type("Resp", (), {"text": r if isinstance(r, str) else json.dumps(r)})()
+
+
+def direct_checker(tools, pack, *replies, **kw):
+    ch = Checker(tools, pack, settings, **kw)
+    ch._models = {"fast": FakeModels(*replies), "slow": FakeModels()}
+    return ch
+
+
+def test_direct_instruction_keeps_the_rulings(pack):
+    text = build_instruction(pack, "en", date(2026, 12, 4), direct=True)
+    low = text.lower()
+    assert "eligibility_unverified" in text and "not confirmed" in low and "OFF-12" in text
+    assert "only allowed citations" in low and "2026-12-04" in text
+    assert "call tools" not in low and "records" in low
+
+
+async def test_direct_check_makes_one_model_call_with_the_facts(tools, pack):
+    ch = direct_checker(tools, pack, VERDICT)
+    st = Statement(id="s1", speaker="rep", type="PRICE", text="The Nova X 5G is 39,999 rupees.",
+                   details={"product_id": "nova-x-5g"}, turn_id="t1", t_spoken_end=1.0)
+    r = await ch.check(st, CTX)
+    assert r.result == "WRONG" and r.id == "s1" and r.sources[0].record == "nova-x-5g"
+    assert len(ch._models['fast'].calls) == 1
+    call = ch._models['fast'].calls[0]
+    assert call["model"] == settings.check_fast_model
+    assert "42999" in call["contents"] and "39,999" in call["contents"]
+    cfg = call["config"]
+    assert cfg.response_mime_type == "application/json" and cfg.response_json_schema
+    assert cfg.thinking_config is not None and cfg.temperature == 0
+
+
+async def test_direct_check_retries_once_on_a_bad_reply_then_gives_up(tools, pack):
+    ch = direct_checker(tools, pack, {**VERDICT, "sources": []}, VERDICT)
+    r = await ch.check(_stmt(), CTX)
+    assert r.result == "WRONG" and len(ch._models['fast'].calls) == 2
+    assert "source" in ch._models['fast'].calls[1]["contents"].lower()
+
+
+async def test_direct_check_does_not_retry_after_a_timeout(tools, pack):
+    import asyncio
+
+    class Slow(FakeModels):
+        async def generate_content(self, **kw):
+            self.calls.append(kw)
+            await asyncio.sleep(5)
+
+    ch = Checker(tools, pack, settings, timeout_s=0.05)
+    ch._models = {"fast": Slow(), "slow": Slow()}
+    r = await ch.check(_stmt(), CTX)
+    assert r.result == "CANT_TELL" and len(ch._models['fast'].calls) == 1
+
+
+def test_default_engine_is_direct_and_adk_stays_selectable(tools, pack):
+    assert Checker(tools, pack, settings)._runner.__name__ == "_direct_run"
+    adk = Checker(tools, pack, settings.model_copy(update={"check_engine": "adk"}))
+    assert adk._runner.__name__ == "_adk_run"
+
+
+# ---------------------------------------------------------------- hedging between two models
+def hedged(tools, pack, fast, slow, hedge_s=0.05):
+    cfg = settings.model_copy(update={"check_hedge_s": hedge_s})
+    ch = Checker(tools, pack, cfg)
+    ch._models = {"fast": fast, "slow": slow}
+    return ch
+
+
+async def test_a_failing_fast_model_hands_over_to_the_slow_one_at_once(tools, pack):
+    fast = FakeModels(RuntimeError("429 RESOURCE_EXHAUSTED"))
+    slow = FakeModels(VERDICT)
+    t0 = time.perf_counter()
+    r = await hedged(tools, pack, fast, slow, hedge_s=5.0).check(_stmt(), CTX)
+    assert r.result == "WRONG" and time.perf_counter() - t0 < 1.0
+    assert slow.calls[0]["model"] == settings.check_model
+
+
+async def test_a_stalled_fast_model_is_hedged_after_the_delay(tools, pack):
+    import asyncio
+
+    class Stalled(FakeModels):
+        async def generate_content(self, **kw):
+            self.calls.append(kw)
+            await asyncio.sleep(10)
+
+    fast, slow = Stalled(), FakeModels(VERDICT)
+    r = await hedged(tools, pack, fast, slow).check(_stmt(), CTX)
+    assert r.result == "WRONG" and len(fast.calls) == 1 and len(slow.calls) == 1
+
+
+async def test_a_prompt_fast_answer_never_calls_the_slow_model(tools, pack):
+    slow = FakeModels(VERDICT)
+    r = await hedged(tools, pack, FakeModels(VERDICT), slow, hedge_s=5.0).check(_stmt(), CTX)
+    assert r.result == "WRONG" and slow.calls == []
+
+
+async def test_both_models_failing_is_an_attempt_error_then_cant_tell(tools, pack):
+    boom = lambda: FakeModels(RuntimeError("a"), RuntimeError("b"))  # noqa: E731
+    r = await hedged(tools, pack, boom(), boom()).check(_stmt(), CTX)
+    assert r.result == "CANT_TELL"
+
+
+def test_credentials_are_loaded_once_and_shared(monkeypatch):
+    import agents.checker.agent as agent
+
+    loads = []
+
+    def fake_load():
+        loads.append(1)
+        return object()
+
+    monkeypatch.setattr(agent, "_load_credentials", fake_load)
+    monkeypatch.setattr(agent, "_creds", None)
+    vertex = settings.model_copy(update={"use_vertex": True})
+    assert agent.warm_up(vertex) is agent.warm_up(vertex) and loads == [1]
+    monkeypatch.setattr(agent, "_creds", None)
+    assert agent.warm_up(settings.model_copy(update={"use_vertex": False})) is None and loads == [1]

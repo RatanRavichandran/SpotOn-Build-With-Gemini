@@ -1,5 +1,6 @@
 """Agent Engine client and deterministic summary for private calls and offline use."""
 import asyncio
+import logging
 from collections.abc import Callable
 from contextlib import aclosing
 from functools import cached_property
@@ -8,6 +9,8 @@ from typing import Any
 from backend.log import CallRecord
 from backend.models import AfterCall, Draft
 from config.settings import settings as default_settings
+
+log = logging.getLogger(__name__)
 
 AFTER_CALL_TIMEOUT_S = 30.0
 DRAFT_BODY_LIMIT = 4_000
@@ -66,6 +69,13 @@ class AfterCallClient:
     @cached_property
     def engine(self):
         return self._load_engine()
+
+    async def warm(self) -> None:
+        """Load the managed engine handle ahead of the first summary (it costs seconds when cold)."""
+        try:
+            await asyncio.to_thread(lambda: self.engine)
+        except Exception as error:
+            log.warning("after-call engine warm-up failed (%s)", type(error).__name__)
 
     async def summarize(self, call_id: str) -> AfterCall:
         async with asyncio.timeout(AFTER_CALL_TIMEOUT_S):

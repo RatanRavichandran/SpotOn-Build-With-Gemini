@@ -161,3 +161,21 @@ def test_approval_requires_rep_capability_and_persists_edited_body():
     assert record["status"] == "approved"
     assert record["body"] == "I will confirm availability tomorrow."
     assert record["edited"] is True
+
+
+async def test_warm_loads_the_engine_once_and_swallows_failures():
+    loads = []
+
+    def load():
+        loads.append(1)
+        return object()
+
+    client = AfterCallClient(load_engine=load)
+    await client.warm()
+    await client.warm()
+    assert loads == [1] and client.engine is not None
+
+    def broken():
+        raise RuntimeError("no engine")
+
+    await AfterCallClient(load_engine=broken).warm()  # must not raise: the summary has a fallback

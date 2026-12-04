@@ -29,8 +29,17 @@ def _src(collection: str, record: str) -> dict:
     return {"from": collection, "record": record}
 
 
+class ToolList(list):
+    """The tool functions, plus the store and search they are bound to (for deterministic lookups)."""
+
+    def __init__(self, tools, store: DataStore, search: Callable[[str], list[dict]]):
+        super().__init__(tools)
+        self.store = store
+        self.search = search
+
+
 def make_tools(store: DataStore, search: Callable[[str], list[dict]],
-               today: date | None = None) -> list[Callable]:
+               today: date | None = None) -> ToolList:
     """Build the checker's tool functions bound to a data store and a doc-search callable."""
 
     def _today() -> date:
@@ -223,5 +232,5 @@ def make_tools(store: DataStore, search: Callable[[str], list[dict]],
         return {"found": bool(results), "results": results,
                 "source": _src("docs", results[0]["id"] if results else "")}
 
-    return [get_product, get_price_and_offers, get_stock, get_delivery,
-            get_customer, check_store_rules, search_docs]
+    return ToolList([get_product, get_price_and_offers, get_stock, get_delivery,
+                     get_customer, check_store_rules, search_docs], store, search)

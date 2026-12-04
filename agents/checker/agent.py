@@ -8,15 +8,19 @@ import asyncio
 import json
 import logging
 import re
+import threading
 import time
 import uuid
 from dataclasses import dataclass
 from datetime import date
 from typing import Awaitable, Callable
 
+from google import genai
+from google.genai import types
 from pydantic import ValidationError
 
 from backend.models import CheckResult, Statement
+from agents.checker.prefetch import fetch_facts
 from config.pack import Pack
 
 log = logging.getLogger(__name__)
@@ -24,6 +28,49 @@ log = logging.getLogger(__name__)
 AGENT_NAME = "spot_on_checker"
 APP_NAME = "spot_on"
 MAX_FEEDBACK_ERR = 500
+
+_RESULTS = ["CORRECT", "PARTLY_RIGHT", "WRONG", "AGAINST_RULES", "CANT_TELL"]
+VERDICT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "result": {"type": "string", "enum": _RESULTS},
+        "confidence": {"type": "number"},
+        "seriousness": {"type": "string", "enum": ["LOW", "MEDIUM", "HIGH"]},
+        "sources": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"from": {"type": "string"}, "record": {"type": "string"},
+                           "field": {"type": "string"}, "value": {"type": "string"}},
+            "required": ["from", "record", "field", "value"]}},
+        "right_fact": {"type": ["string", "null"]},
+        "say_this": {"type": ["string", "null"]},
+    },
+    "required": ["result", "confidence", "seriousness", "sources", "right_fact", "say_this"],
+}
+
+_creds = None
+_creds_lock = threading.Lock()
+
+
+def _load_credentials():
+    import google.auth
+    import google.auth.transport.requests
+
+    creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    creds.refresh(google.auth.transport.requests.Request())  # the first token costs about 2 s
+    return creds
+
+
+def warm_up(settings):
+    """Load Google credentials once for the whole process (None off Vertex). The backend calls
+    this at start-up so the first statement of the first call does not pay for it."""
+    global _creds
+    if not settings.use_vertex:
+        return None
+    with _creds_lock:
+        if _creds is None:
+            _creds = _load_credentials()
+        return _creds
+
 
 # runner(statement, ctx, feedback) -> the agent's final message text
 Runner = Callable[..., Awaitable[str]]
@@ -36,14 +83,39 @@ class CallContext:
     lang: str  # "en" | "hi-en"
 
 
-def build_instruction(pack: Pack, lang: str, today: date) -> str:
+def build_instruction(pack: Pack, lang: str, today: date, direct: bool = False) -> str:
+    """The checker's system prompt. `direct` is the one-call engine: the records come with the
+    statement instead of being fetched through tools."""
     types = "\n".join(
         f"- {name} (seriousness {spec.seriousness}): checked against {', '.join(spec.checked_against)}"
         for name, spec in pack.statement_types.items())
     say_lang = ("Hinglish (Hindi written in Latin script mixed with English, as the rep speaks)"
                 if lang == "hi-en" else "English")
-    return f"""You are a silent fact-checker listening to a live retail call. You get one statement
-spoken by the rep (or customer) and must verify it with your tools.
+    if direct:
+        intro = ("You get one statement spoken by the rep (or customer) together with the store records "
+                 "already looked up for it. Verify the statement against those records only.")
+        step1 = ("1. Read the records provided. Never answer from memory; if the records do not "
+                 "settle it, the result is CANT_TELL.")
+        offers_from = "an offer in the records"
+        cite_from = "inside the records"
+        reply = """Reply with ONLY one JSON object with exactly these keys: result, confidence,
+seriousness, sources, right_fact, say_this (the other fields are filled in for you).
+Each source is {"from": <collection>, "record": <record id>, "field": <field>, "value": <value>}.
+Keep right_fact and say_this short (one sentence each, under 25 words) so the reply is fast."""
+    else:
+        intro = "You get one statement spoken by the rep (or customer) and must verify it with your tools."
+        step1 = ("1. Call the relevant tools (several at once if useful) to find the real facts. "
+                 "Never answer from memory.")
+        offers_from = "get_price_and_offers returns an offer"
+        cite_from = "returned by tool results"
+        reply = """Reply with ONLY one JSON object, no prose, no code fences, with exactly these keys:
+{"id": <statement id>, "speaker": ..., "type": ..., "text": ..., "details": {},
+ "result": "CORRECT|PARTLY_RIGHT|WRONG|AGAINST_RULES|CANT_TELL", "confidence": 0.0-1.0,
+ "seriousness": "LOW|MEDIUM|HIGH",
+ "sources": [{"from": <collection>, "record": <record id>, "field": <field>, "value": <value>}],
+ "right_fact": <string|null>, "say_this": <string|null>}
+Copy id, speaker, type, text and details unchanged from the statement."""
+    return f"""You are a silent fact-checker listening to a live retail call. {intro}
 
 {pack.domain_prompt}
 
@@ -53,14 +125,14 @@ Statement types and seriousness:
 {types}
 
 How to work:
-1. Call the relevant tools (several at once if useful) to find the real facts. Never answer from memory.
+{step1}
 2. Decide result: CORRECT, PARTLY_RIGHT, WRONG, AGAINST_RULES (breaks a store rule or offer
    restriction), or CANT_TELL (the data does not settle it).
-3. Offers: when get_price_and_offers returns eligibility_unverified: true for an offer, the
+3. Offers: when {offers_from} with eligibility_unverified: true, the
    customer's card or bank is NOT CONFIRMED. That does not mean the offer is unavailable. But a claim
    such as "no-cost EMI on any card" is WRONG or AGAINST_RULES because the offer is restricted:
    cite the offer record (e.g. OFF-12 and its eligible_cards).
-4. Citations: the `source` objects (from, record) returned by tool results are the ONLY allowed citations.
+4. Citations: the `source` objects (from, record) {cite_from} are the ONLY allowed citations.
    Every result other than CANT_TELL needs at least one source. For each, give field
    (the field you relied on) and value (the real stored value, as text).
 5. right_fact states the correct fact concisely (null if the statement is CORRECT). say_this is one
@@ -68,13 +140,7 @@ How to work:
    field is in English.
 6. seriousness: use the statement type's seriousness above unless the data clearly warrants other.
 
-Reply with ONLY one JSON object, no prose, no code fences, with exactly these keys:
-{{"id": <statement id>, "speaker": ..., "type": ..., "text": ..., "details": {{}},
- "result": "CORRECT|PARTLY_RIGHT|WRONG|AGAINST_RULES|CANT_TELL", "confidence": 0.0-1.0,
- "seriousness": "LOW|MEDIUM|HIGH",
- "sources": [{{"from": <collection>, "record": <record id>, "field": <field>, "value": <value>}}],
- "right_fact": <string|null>, "say_this": <string|null>}}
-Copy id, speaker, type, text and details unchanged from the statement."""
+{reply}"""
 
 
 def _extract_json(text: str) -> str:
@@ -112,8 +178,11 @@ class Checker:
         self.settings = settings
         self.timeout_s = settings.check_timeout_s if timeout_s is None else timeout_s
         self._clock = clock
-        self._runner = runner or self._adk_run
+        engine = getattr(settings, "check_engine", "direct")
+        self._runner = runner or (self._adk_run if engine == "adk" else self._direct_run)
         self._adk: dict[str, object] = {}  # lang -> InMemoryRunner
+        self._clients: dict[str, object] = {}
+        self._models: dict[str, object] = {}  # kind -> genai async models, built on first use
 
     async def check(self, stmt: Statement, ctx: CallContext) -> CheckResult:
         feedback: str | None = None
@@ -139,6 +208,75 @@ class Checker:
                             f"({type(e).__name__}). Reply again with valid JSON.")
                 log.warning("checker attempt %d errored for %s: %r", attempt + 1, stmt.id, e)
         return _cant_tell(stmt)
+
+    # ------------------------------------------------------------------ direct (one model call)
+    def _get_models(self, kind: str):
+        """Async `models` handle: "fast" (regional flash-lite) or "slow" (check_model, global)."""
+        if kind not in self._models:
+            s = self.settings
+            # No SDK-side retries: a 429 must fail fast so the other model can answer.
+            options = types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1))
+            if s.use_vertex:
+                location = s.check_fast_location if kind == "fast" else s.check_location
+                client = genai.Client(vertexai=True, project=s.project or None, location=location,
+                                      http_options=options, credentials=warm_up(s))
+            else:
+                client = genai.Client(http_options=options)
+            self._clients[kind] = client  # keep it: a collected Client closes its HTTP session
+            self._models[kind] = client.aio.models
+        return self._models[kind]
+
+    async def _hedged(self, msg: str, config) -> str:
+        """The fast model answers; if it fails, or takes over check_hedge_s, the slow model is
+        asked as well and the first valid reply wins (the loser is cancelled)."""
+        s = self.settings
+
+        async def ask(kind: str, model: str) -> str:
+            resp = await self._get_models(kind).generate_content(model=model, contents=msg, config=config)
+            return resp.text or ""
+
+        tasks = [asyncio.ensure_future(ask("fast", s.check_fast_model))]
+        try:
+            done, _ = await asyncio.wait(tasks, timeout=s.check_hedge_s)
+            if not done or tasks[0].exception() is not None:
+                tasks.append(asyncio.ensure_future(ask("slow", s.check_model)))
+            pending = set(tasks)
+            last: BaseException | None = None
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for t in done:
+                    if t.exception() is None:
+                        return t.result()
+                    last = t.exception()
+                    log.warning("checker model call failed: %s", type(last).__name__, exc_info=last)
+            raise last  # type: ignore[misc]
+        finally:
+            for t in tasks:
+                t.cancel()
+
+    async def _direct_run(self, stmt: Statement, ctx: CallContext, feedback: str | None = None) -> str:
+        """Look the records up in code, then ask the model once for the verdict."""
+        facts = await fetch_facts(stmt, ctx.customer_id, ctx.product_in_focus, self.tools)
+        payload = {"statement": {"type": stmt.type, "speaker": stmt.speaker, "text": stmt.text,
+                                 "details": stmt.details},
+                   "call": {"customer_id": ctx.customer_id, "product_in_focus": ctx.product_in_focus},
+                   "records": facts}
+        msg = json.dumps(payload, ensure_ascii=False, default=str)
+        if feedback:
+            msg += "\n\n" + feedback
+        config = types.GenerateContentConfig(
+            system_instruction=build_instruction(self.pack, ctx.lang, date.today(), direct=True),
+            temperature=0.0,
+            response_mime_type="application/json",
+            response_json_schema=VERDICT_SCHEMA,
+            thinking_config=types.ThinkingConfig(thinking_budget=0),
+        )
+        verdict = json.loads(_extract_json(await self._hedged(msg, config)))
+        if not isinstance(verdict, dict):
+            raise ValueError("the reply is not a JSON object")
+        echo = {"id": stmt.id, "speaker": stmt.speaker, "type": stmt.type, "text": stmt.text,
+                "details": stmt.details}
+        return json.dumps({**verdict, **echo}, ensure_ascii=False)
 
     # ------------------------------------------------------------------ ADK
     def _get_adk(self, lang: str):

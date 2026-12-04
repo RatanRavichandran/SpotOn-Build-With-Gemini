@@ -25,6 +25,7 @@ gcloud services enable \
 echo "== Service account"
 gcloud iam service-accounts create "$SA_NAME" \
   --display-name "Spot On Cloud Run" --project "$PROJECT_ID" || true
+sleep 15  # let the new service account propagate before binding roles
 for ROLE in aiplatform.user datastore.user bigquery.dataEditor bigquery.jobUser \
             discoveryengine.viewer secretmanager.secretAccessor; do
   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
@@ -49,12 +50,18 @@ BILLING_ACCOUNT="$(gcloud billing projects describe "$PROJECT_ID" \
 if [ -z "$BILLING_ACCOUNT" ]; then
   echo "No billing account linked to ${PROJECT_ID}; skipping budget." >&2
 else
-  gcloud billing budgets create --billing-account "$BILLING_ACCOUNT" \
-    --display-name "spot-on-${PROJECT_ID}" \
-    --filter-projects "projects/${PROJECT_ID}" \
-    --budget-amount "${BUDGET_AMOUNT}USD" \
-    --threshold-rule percent=0.5 --threshold-rule percent=0.9 \
-    --threshold-rule percent=1.0 || true
+  EXISTING="$(gcloud billing budgets list --billing-account "$BILLING_ACCOUNT" \
+      --filter="displayName=spot-on-${PROJECT_ID}" --format='value(name)')"
+  if [ -n "$EXISTING" ]; then
+    echo "Budget spot-on-${PROJECT_ID} already exists; skipping."
+  else
+    gcloud billing budgets create --billing-account "$BILLING_ACCOUNT" \
+      --display-name "spot-on-${PROJECT_ID}" \
+      --filter-projects "projects/${PROJECT_ID}" \
+      --budget-amount "${BUDGET_AMOUNT}USD" \
+      --threshold-rule percent=0.5 --threshold-rule percent=0.9 \
+      --threshold-rule percent=1.0
+  fi
 fi
 
 echo "== Done. Verify: gcloud firestore databases list --project ${PROJECT_ID}"

@@ -1,0 +1,174 @@
+"""ADK checker: verifies one Statement against store data using tools, returns a CheckResult.
+
+ADK 2.x allows `output_schema` together with `tools`, but the final message is then validated
+inside ADK (raising on failure) and the schema would have to include echo fields the model has
+no business producing. We instead parse the final text ourselves, which lets us own the retry.
+"""
+import asyncio
+import json
+import logging
+import os
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import date
+from typing import Awaitable, Callable
+
+from pydantic import ValidationError
+
+from backend.models import CheckResult, Statement
+from config.pack import Pack
+
+log = logging.getLogger(__name__)
+
+AGENT_NAME = "spot_on_checker"
+APP_NAME = "spot_on"
+ATTEMPT_TIMEOUT_S = 8.0
+
+# runner(statement, ctx, feedback) -> the agent's final message text
+Runner = Callable[..., Awaitable[str]]
+
+
+@dataclass
+class CallContext:
+    customer_id: str | None
+    product_in_focus: str | None
+    lang: str  # "en" | "hi-en"
+
+
+def build_instruction(pack: Pack, lang: str, today: date) -> str:
+    types = "\n".join(
+        f"- {name} (seriousness {spec.seriousness}): checked against {', '.join(spec.checked_against)}"
+        for name, spec in pack.statement_types.items())
+    say_lang = ("Hinglish (Hindi written in Latin script mixed with English, as the rep speaks)"
+                if lang == "hi-en" else "English")
+    return f"""You are a silent fact-checker listening to a live retail call. You get one statement
+spoken by the rep (or customer) and must verify it with your tools.
+
+{pack.domain_prompt}
+
+Today is {today.isoformat()}. Offers whose valid_until is before today are expired and not valid.
+
+Statement types and seriousness:
+{types}
+
+How to work:
+1. Call the relevant tools (several at once if useful) to find the real facts. Never answer from memory.
+2. Decide result: CORRECT, PARTLY_RIGHT, WRONG, AGAINST_RULES (breaks a store rule or offer
+   restriction), or CANT_TELL (the data does not settle it).
+3. Offers: when get_price_and_offers returns eligibility_unverified: true for an offer, the
+   customer's card or bank is NOT CONFIRMED. That does not mean the offer is unavailable. But a claim
+   such as "no-cost EMI on any card" is WRONG or AGAINST_RULES because the offer is restricted:
+   cite the offer record (e.g. OFF-12 and its eligible_cards).
+4. Citations: the `source` objects (from, record) returned by tool results are the ONLY allowed citations.
+   Every result other than CANT_TELL needs at least one source. For each, give field
+   (the field you relied on) and value (the real stored value, as text).
+5. right_fact states the correct fact concisely (null if the statement is CORRECT). say_this is one
+   short sentence the rep can say aloud to correct themselves, written in {say_lang}. Every other
+   field is in English.
+6. seriousness: use the statement type's seriousness above unless the data clearly warrants other.
+
+Reply with ONLY one JSON object, no prose, no code fences, with exactly these keys:
+{{"id": <statement id>, "speaker": ..., "type": ..., "text": ..., "details": {{}},
+ "result": "CORRECT|PARTLY_RIGHT|WRONG|AGAINST_RULES|CANT_TELL", "confidence": 0.0-1.0,
+ "seriousness": "LOW|MEDIUM|HIGH",
+ "sources": [{{"from": <collection>, "record": <record id>, "field": <field>, "value": <value>}}],
+ "right_fact": <string|null>, "say_this": <string|null>}}
+Copy id, speaker, type, text and details unchanged from the statement."""
+
+
+def _extract_json(text: str) -> str:
+    t = text.strip()
+    m = re.match(r"^```(?:json)?\s*(.*?)\s*```$", t, flags=re.S | re.I)
+    return m.group(1) if m else t
+
+
+def _parse(text: str) -> CheckResult:
+    """Parse and validate; raise ValueError/ValidationError on any problem, including no sources."""
+    result = CheckResult.model_validate_json(_extract_json(text))
+    if result.result != "CANT_TELL" and not result.sources:
+        raise ValueError("sources is empty: every result other than CANT_TELL needs at least one "
+                         "source taken from a tool result's `source` object")
+    return result
+
+
+def _cant_tell(stmt: Statement) -> CheckResult:
+    return CheckResult(id=stmt.id, speaker=stmt.speaker, type=stmt.type, text=stmt.text,
+                       details=stmt.details, result="CANT_TELL", confidence=0.0,
+                       seriousness="LOW", sources=[], right_fact=None, say_this=None)
+
+
+class Checker:
+    def __init__(self, tools: list[Callable], pack: Pack, settings, runner: Runner | None = None,
+                 attempt_timeout: float = ATTEMPT_TIMEOUT_S):
+        self.tools = tools
+        self.pack = pack
+        self.settings = settings
+        self.attempt_timeout = attempt_timeout
+        self._runner = runner or self._adk_run
+        self._adk: dict[str, object] = {}  # lang -> InMemoryRunner
+
+    async def check(self, stmt: Statement, ctx: CallContext) -> CheckResult:
+        feedback: str | None = None
+        for attempt in range(2):
+            try:
+                text = await asyncio.wait_for(self._runner(stmt, ctx, feedback),
+                                              self.attempt_timeout)
+                return _parse(text)
+            except asyncio.CancelledError:
+                raise
+            except (ValidationError, ValueError) as e:
+                feedback = f"Your previous reply was rejected: {e}. Reply again with valid JSON."
+                log.warning("checker attempt %d invalid for %s: %s", attempt + 1, stmt.id, e)
+            except Exception as e:  # runner failure or timeout: same as a bad attempt
+                feedback = ("Your previous attempt failed "
+                            f"({type(e).__name__}). Reply again with valid JSON.")
+                log.warning("checker attempt %d errored for %s: %r", attempt + 1, stmt.id, e)
+        return _cant_tell(stmt)
+
+    # ------------------------------------------------------------------ ADK
+    def _get_adk(self, lang: str):
+        if lang in self._adk:
+            return self._adk[lang]
+        from google.adk.agents import LlmAgent
+        from google.adk.runners import InMemoryRunner
+        from google.genai import types
+
+        s = self.settings
+        if s.project:
+            os.environ.setdefault("GOOGLE_CLOUD_PROJECT", s.project)
+        os.environ.setdefault("GOOGLE_CLOUD_LOCATION", s.location)
+        os.environ.setdefault("GOOGLE_GENAI_USE_VERTEXAI", "true" if s.use_vertex else "false")
+
+        agent = LlmAgent(
+            name=AGENT_NAME,
+            model=s.check_model,
+            # callable so "today" is evaluated per call, not at process start
+            instruction=lambda _ctx: build_instruction(self.pack, lang, date.today()),
+            tools=list(self.tools),
+            generate_content_config=types.GenerateContentConfig(temperature=0.0),
+        )
+        runner = InMemoryRunner(agent=agent, app_name=APP_NAME)
+        self._adk[lang] = runner
+        return runner
+
+    async def _adk_run(self, stmt: Statement, ctx: CallContext, feedback: str | None = None) -> str:
+        from google.genai import types
+
+        runner = self._get_adk(ctx.lang)
+        payload = {"statement": stmt.model_dump(),
+                   "call": {"customer_id": ctx.customer_id,
+                            "product_in_focus": ctx.product_in_focus, "lang": ctx.lang}}
+        msg = json.dumps(payload, ensure_ascii=False)
+        if feedback:
+            msg += "\n\n" + feedback
+        session = await runner.session_service.create_session(
+            app_name=APP_NAME, user_id="call", session_id=uuid.uuid4().hex)
+        final = ""
+        async for event in runner.run_async(
+                user_id="call", session_id=session.id,
+                new_message=types.Content(role="user", parts=[types.Part(text=msg)])):
+            if event.is_final_response() and event.content and event.content.parts:
+                final = "".join(p.text for p in event.content.parts
+                                if p.text and not getattr(p, "thought", False))
+        return final

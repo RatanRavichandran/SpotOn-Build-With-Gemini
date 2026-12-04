@@ -1,0 +1,230 @@
+import json
+import os
+import time
+from datetime import date
+
+import pytest
+from pydantic import ValidationError
+
+from agents.checker.agent import CallContext, Checker, build_instruction
+from agents.checker.store import MemoryStore
+from agents.checker.tools import make_tools
+from backend.models import CheckResult, Source, Statement
+from config.pack import load_pack
+from config.settings import settings
+
+
+def _stmt(type_="PRICE", text="The Nova X 5G is 39,999 rupees."):
+    return Statement(id="s1", speaker="rep", type=type_, text=text,
+                     details={}, turn_id="t1", t_spoken_end=1.0)
+
+
+CTX = CallContext(customer_id="CUS-001", product_in_focus="nova-x-5g", lang="en")
+
+GOOD = {
+    "id": "s1", "speaker": "rep", "type": "PRICE", "text": "The Nova X 5G is 39,999 rupees.",
+    "details": {}, "result": "WRONG", "confidence": 0.95, "seriousness": "HIGH",
+    "sources": [{"from": "products", "record": "nova-x-5g", "field": "price", "value": 42999}],
+    "right_fact": "The Nova X 5G costs 42,999.", "say_this": "It is 42,999.",
+}
+
+
+def _no_source():
+    return {**GOOD, "sources": []}
+
+
+class Stub:
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    async def __call__(self, stmt, ctx, feedback=None):
+        self.calls.append(feedback)
+        r = self.replies.pop(0)
+        if isinstance(r, BaseException):
+            raise r
+        return r if isinstance(r, str) else json.dumps(r)
+
+
+@pytest.fixture(scope="module")
+def pack():
+    return load_pack("electronics")
+
+
+@pytest.fixture(scope="module")
+def tools():
+    store = MemoryStore.from_seed("data/seed")
+    return make_tools(store, lambda q: [], today=date(2026, 12, 4))
+
+
+def mk(tools, pack, stub):
+    return Checker(tools, pack, settings, runner=stub)
+
+
+async def test_valid_first_try(tools, pack):
+    stub = Stub(GOOD)
+    r = await mk(tools, pack, stub).check(_stmt(), CTX)
+    assert r.result == "WRONG" and r.sources[0].value == "42999"
+    assert len(stub.calls) == 1
+
+
+async def test_fenced_json_is_parsed(tools, pack):
+    stub = Stub("```json\n" + json.dumps(GOOD) + "\n```")
+    r = await mk(tools, pack, stub).check(_stmt(), CTX)
+    assert r.result == "WRONG"
+
+
+async def test_retry_once_when_no_source(tools, pack):
+    stub = Stub(_no_source(), GOOD)
+    r = await mk(tools, pack, stub).check(_stmt(), CTX)
+    assert r.result == "WRONG" and r.sources
+    assert len(stub.calls) == 2
+    assert stub.calls[0] is None and "source" in stub.calls[1].lower()
+
+
+async def test_gives_cant_tell_after_two_failures(tools, pack):
+    stub = Stub(_no_source(), "not json at all")
+    r = await mk(tools, pack, stub).check(_stmt(), CTX)
+    assert r.result == "CANT_TELL" and r.confidence == 0 and r.sources == []
+    assert len(stub.calls) == 2
+    assert r.id == "s1" and r.text == _stmt().text and r.speaker == "rep"
+
+
+async def test_cant_tell_without_sources_is_valid_first_time(tools, pack):
+    stub = Stub({**GOOD, "result": "CANT_TELL", "confidence": 0.2, "sources": []})
+    r = await mk(tools, pack, stub).check(_stmt(), CTX)
+    assert r.result == "CANT_TELL" and len(stub.calls) == 1
+
+
+async def test_hallucinated_result_label_triggers_retry(tools, pack):
+    stub = Stub({**GOOD, "result": "INCORRECT"}, GOOD)
+    r = await mk(tools, pack, stub).check(_stmt(), CTX)
+    assert r.result == "WRONG" and len(stub.calls) == 2
+    assert "result" in stub.calls[1]
+
+
+async def test_runner_exception_counts_as_failed_attempt(tools, pack):
+    stub = Stub(RuntimeError("boom"), GOOD)
+    r = await mk(tools, pack, stub).check(_stmt(), CTX)
+    assert r.result == "WRONG" and len(stub.calls) == 2
+
+
+async def test_runner_exception_twice_gives_cant_tell(tools, pack):
+    stub = Stub(TimeoutError(), RuntimeError("boom"))
+    r = await mk(tools, pack, stub).check(_stmt(), CTX)
+    assert r.result == "CANT_TELL" and r.confidence == 0 and r.sources == []
+
+
+async def test_cancellation_is_not_swallowed(tools, pack):
+    import asyncio
+    stub = Stub(asyncio.CancelledError())
+    with pytest.raises(asyncio.CancelledError):
+        await mk(tools, pack, stub).check(_stmt(), CTX)
+
+
+def test_models_literals_and_coercion():
+    with pytest.raises(ValidationError):
+        CheckResult.model_validate({**GOOD, "result": "INCORRECT"})
+    with pytest.raises(ValidationError):
+        CheckResult.model_validate({**GOOD, "seriousness": "SEVERE"})
+    assert Source(**{"from": "p", "record": "r", "field": "f", "value": 42999}).value == "42999"
+    assert Source(**{"from": "p", "record": "r", "field": "f", "value": 1.5}).value == "1.5"
+    cr = CheckResult.model_validate(GOOD)
+    dumped = cr.model_dump()
+    assert dumped["sources"][0]["from"] == "products"
+    assert "from_" not in dumped["sources"][0]
+
+
+def test_adk_builds_declarations_for_all_seven_tools(tools):
+    from google.adk.tools import FunctionTool
+    assert len(tools) == 7
+    for fn in tools:
+        decl = FunctionTool(fn)._get_declaration()
+        schema = decl.parameters_json_schema
+        assert decl.name == fn.__name__
+        assert schema["properties"], fn.__name__
+        assert all(p["type"] in ("string", "integer") for p in schema["properties"].values())
+
+
+def test_instruction_carries_required_rules(pack):
+    text = build_instruction(pack, "en", date(2026, 12, 4))
+    low = text.lower()
+    assert "eligibility_unverified" in text and "not confirmed" in low
+    assert "OFF-12" in text and "any card" in low
+    assert "only allowed citations" in low
+    assert "2026-12-04" in text and "expired" in low
+    assert "volt electronics" in low  # pack domain prompt
+    assert "PRICE" in text  # statement types from the pack
+    hi = build_instruction(pack, "hi-en", date(2026, 12, 4))
+    assert "Hinglish" in hi
+
+
+# ---------------------------------------------------------------- live (demo moments)
+_HAS_CREDS = bool(settings.project) or bool(os.environ.get("GOOGLE_API_KEY"))
+live = pytest.mark.skipif(not _HAS_CREDS, reason="no GCP credentials / API key")
+
+
+@pytest.fixture
+def live_checker(pack):
+    store = MemoryStore.from_seed("data/seed")
+    tl = make_tools(store, lambda q: [])
+    return Checker(tl, pack, settings)
+
+
+async def _timed(checker, stmt, ctx):
+    t0 = time.perf_counter()
+    r = await checker.check(stmt, ctx)
+    dt = time.perf_counter() - t0
+    print(f"\n[{stmt.type}] {r.result} {r.seriousness} conf={r.confidence} latency={dt:.2f}s")
+    assert dt < 3.0
+    return r
+
+
+def _records(r):
+    return {s.record for s in r.sources}
+
+
+@pytest.mark.live
+@live
+async def test_live_price_wrong(live_checker):
+    r = await _timed(live_checker, _stmt(), CTX)
+    assert r.result == "WRONG" and r.seriousness == "HIGH"
+    assert "nova-x-5g" in _records(r)
+    assert "42,999" in (r.right_fact or "") or "42999" in (r.right_fact or "")
+
+
+@pytest.mark.live
+@live
+async def test_live_customer_fact(live_checker):
+    st = _stmt("CUSTOMER_FACT", "I bought the extended warranty with my phone.")
+    r = await _timed(live_checker, st, CTX)
+    assert r.result in ("WRONG", "PARTLY_RIGHT")
+    assert "CUS-001" in _records(r)
+
+
+@pytest.mark.live
+@live
+async def test_live_offer_any_card(live_checker):
+    st = _stmt("OFFER", "You get no-cost EMI on any card.")
+    r = await _timed(live_checker, st, CTX)
+    assert r.result in ("WRONG", "AGAINST_RULES") and r.seriousness == "HIGH"
+    assert "OFF-12" in _records(r)
+
+
+@pytest.mark.live
+@live
+async def test_live_stock_correct(live_checker):
+    st = _stmt("STOCK", "The blue 256 GB Nova X 5G is in stock at Koramangala.")
+    r = await _timed(live_checker, st, CTX)
+    assert r.result == "CORRECT"
+
+
+@pytest.mark.live
+@live
+async def test_live_hinglish_price(live_checker):
+    st = _stmt("PRICE", "Nova X 5G ka price sirf 39,999 rupaye hai.")
+    ctx = CallContext(customer_id="CUS-001", product_in_focus="nova-x-5g", lang="hi-en")
+    r = await _timed(live_checker, st, ctx)
+    assert r.result == "WRONG"
+    hindi = ("hai", "hain", "ka", "ki", "ke", "rupaye", "sahi", "nahi", "kimat", "daam", "se")
+    assert any(w in (r.say_this or "").lower().split() for w in hindi)

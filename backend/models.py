@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class Turn(BaseModel):
@@ -23,12 +23,20 @@ class Statement(BaseModel):
 
 
 class Source(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
     from_: str = Field(alias="from")
     record: str
     field: str
     value: str
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def _stringify_number(cls, v):
+        # LLMs emit raw numbers (42999); bool is excluded on purpose
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return str(v)
+        return v
 
 
 class CheckResult(BaseModel):
@@ -37,9 +45,9 @@ class CheckResult(BaseModel):
     type: str
     text: str
     details: dict = {}
-    result: str
+    result: Literal["CORRECT", "PARTLY_RIGHT", "WRONG", "AGAINST_RULES", "CANT_TELL"]
     confidence: float
-    seriousness: str
+    seriousness: Literal["LOW", "MEDIUM", "HIGH"]
     sources: list[Source] = []
     right_fact: str | None = None
     say_this: str | None = None

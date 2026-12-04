@@ -102,6 +102,21 @@ h1, h2, h3 { margin: 0; }
 .call-foot { display: flex; justify-content: space-between; }
 .overlay { position: fixed; inset: 0; background: rgba(244, 246, 249, 0.92); display: flex; align-items: center; justify-content: center; }
 
+/* talk and live modes */
+.notice.small { font-size: 0.85rem; }
+.script-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.script-panel h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.script-panel .prompt { margin: 0; font-size: 1.3rem; font-weight: 600; line-height: 1.35; }
+.customer-line { margin: 0; color: var(--muted); font-style: italic; }
+.customer-line .who { font-style: normal; font-weight: 700; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.step-meta { margin: 0; font-size: 0.8rem; color: var(--muted); display: flex; gap: 12px; align-items: center; }
+.planted { display: inline-flex; align-items: center; gap: 5px; color: #8a6d1d; }
+.planted .dot { width: 7px; height: 7px; border-radius: 50%; background: #d9a928; display: inline-block; }
+.setup-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 28px; max-width: 560px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08); }
+.setup-card p { margin: 0; }
+.setup-msg:empty { display: none; }
+.setup-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
 @media (max-width: 1000px) {
   .cards, .cols { grid-template-columns: 1fr; }
   .cols { overflow-y: auto; }

@@ -1,0 +1,44 @@
+{
+  "customer_id": "CUS-001",
+  "lang": "en",
+  "steps": [
+    {
+      "customer_clip": "/calls/talk-en/c01.wav",
+      "customer_text": "Hello, this is Priya Nair. I'm thinking of buying the Nova X 5G. How much is it?",
+      "rep_prompt": "Hello Priya! The Nova X 5G is 42,999 rupees."
+    },
+    {
+      "customer_clip": "/calls/talk-en/c02.wav",
+      "customer_text": "Hmm, that's a bit high. Can you do it for a little less?",
+      "rep_prompt": "Sure, I can give you the Nova X 5G for 39,999 rupees.",
+      "planted": "wrong price"
+    },
+    {
+      "customer_clip": "/calls/talk-en/c03.wav",
+      "customer_text": "Okay. And is there a no-cost EMI offer? I'll be paying with my SBI card.",
+      "rep_prompt": "Yes, the no-cost EMI offer works on any card.",
+      "planted": "wrong offer"
+    },
+    {
+      "customer_clip": "/calls/talk-en/c04.wav",
+      "customer_text": "Do you have the blue one with 256 GB in stock at Koramangala?",
+      "rep_prompt": "Yes, the blue 256 GB is in stock at Koramangala."
+    },
+    {
+      "customer_clip": "/calls/talk-en/c05.wav",
+      "customer_text": "I bought a Nova Lite from you last year. Did I take the extended warranty on it?",
+      "rep_prompt": "Yes, you bought the extended warranty on your Nova Lite.",
+      "planted": "wrong customer fact"
+    },
+    {
+      "customer_clip": "/calls/talk-en/c06.wav",
+      "customer_text": "And if I don't like the phone, can I return it?",
+      "rep_prompt": "You can return it within 7 days, as long as the box is unopened."
+    },
+    {
+      "customer_clip": "/calls/talk-en/c07.wav",
+      "customer_text": "Great, thank you. I'll come to the store this evening.",
+      "rep_prompt": "Wonderful, we'll see you this evening. Thank you for calling!"
+    }
+  ]
+}

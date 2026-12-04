@@ -1,8 +1,12 @@
-import { startReplay, wavSource, type Replay } from "../audio/sources";
+import { liveCaptureSupport, micErrorMessage, micSupport, tabAudioMissingMessage, tabErrorMessage } from "../audio/capture";
+import {
+  micSource, NoTabAudioError, startReplay, tabSource, wavSource, type Capture, type Replay, type WavClip,
+} from "../audio/sources";
 import { el, fill, type View } from "../dom";
 import type { RouteContext } from "../router";
 import { backendProblem, backendUrl, CallSocket } from "../ws";
 import { createAlertPanel } from "./alert-panel";
+import { advance, currentView, initTalk, parseScript, type TalkEffect, type TalkEvent, type TalkState } from "./talk-steps";
 import { pickNoteTurn } from "./turns";
 import type { CallInfo, Lang, Mode, Note, NoiseLevel, ServerEvent, Side } from "../types";
 import { loadCalls } from "./landing";
@@ -26,8 +30,21 @@ export function noteTitle(n: Note): string {
   return n.check.result === "WRONG" ? `Wrong ${kind}` : `${verdict}: ${kind}`;
 }
 
+const PRIVACY =
+  "Your speech is transcribed live; the transcript is kept for this demo's post-call summary and is not used elsewhere. Audio is not recorded.";
+const HEADPHONES =
+  "Use headphones: the customer's voice plays on your speakers, and a microphone can pick it up and confuse the checks.";
+
 function mmss(s: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+}
+
+/** An error whose message is already written for the person using the app. */
+class UserFacingError extends Error {}
+
+function liveSupport() {
+  const mic = micSupport(navigator);
+  return mic.ok ? liveCaptureSupport(navigator.userAgent, navigator) : mic;
 }
 
 interface Row {
@@ -43,15 +60,17 @@ export function renderCall({ root, query }: RouteContext): View {
   const scriptId = query.get("script");
   const customerId = query.get("customer") ?? "CUS-001";
 
-  if (mode !== "replay") {
+  if (mode !== "replay" && mode !== "talk" && mode !== "live") {
     root.append(
       el("main", { class: "page narrow" },
-        el("h1", {}, mode === "talk" ? "Talk as the rep" : "Live call"),
-        el("p", { class: "muted" }, "Coming in the next step."),
+        el("h1", {}, "Unknown call mode"),
+        el("p", { class: "muted" }, "Choose how to start the call from the start page."),
         el("p", {}, el("a", { href: "/", "data-link": true }, "Back to the start"))),
     );
     return {};
   }
+  const interactive = mode !== "replay"; // talk and live need the mic (and the tab) first
+  const talkScriptId = scriptId ?? (lang === "hi-en" ? "talk-hi" : "talk-en");
 
   // Created synchronously, inside the click that navigated here, so the browser lets it play.
   const ctx = new AudioContext();
@@ -60,9 +79,14 @@ export function renderCall({ root, query }: RouteContext): View {
   let timer = 0;
   let ended = false;
   let customerName = customerId;
+  const captures: Capture[] = []; // microphone / tab capture, all released on every exit path
+  let streaming = false; // mic and tab frames are only sent between the start message and the end
+  let clipPlay: Replay | undefined;
+  let clipId = 0;
   const callId = crypto.randomUUID();
 
-  const title = el("span", { class: "title" }, "Spot On · Call with …");
+  const title = el("span", { class: "title" },
+    mode === "talk" ? "Spot On · Talk as the rep" : mode === "live" ? "Spot On · Live call" : "Spot On · Call with …");
   const clock = el("span", { class: "clock" }, "00:00");
   const liveDot = el("span", { class: "livedot" }, "● CONNECTING");
   const chip = el("span", { class: "chip" }, "Connecting");
@@ -72,7 +96,12 @@ export function renderCall({ root, query }: RouteContext): View {
   notesCol.append(empty);
   const banner = el("div", { class: "banner hidden", role: "alert" });
   const holdBtn = el("button", { type: "button", class: "btn", disabled: true, title: "Ask mode arrives in Task 12" }, "Hold to ask");
-  const endBtn = el("button", { type: "button", class: "btn danger" }, "End call");
+  const endBtn = el("button", { type: "button", class: "btn danger", disabled: interactive }, "End call");
+  const skipBtn = el("button", { type: "button", class: "btn", disabled: true, title: "Move on to the next customer line" }, "Skip");
+  const scriptPanel = el("section", { class: `script-panel${mode === "talk" ? "" : " hidden"}`, "aria-live": "polite" });
+  const hintBar = el("p", { class: `notice small${interactive ? "" : " hidden"}` }, HEADPHONES, " ", PRIVACY);
+  const setupCard = el("div", { class: "setup-card" });
+  const setupOverlay = el("div", { class: `overlay${interactive ? "" : " hidden"}` }, setupCard);
   const managerLink = el("a", { class: "btn", href: `/manager/${callId}`, target: "_blank", rel: "noopener" }, "Open manager view");
   const alertPanel = createAlertPanel({
     variant: "slide",
@@ -86,12 +115,15 @@ export function renderCall({ root, query }: RouteContext): View {
     el("main", { class: "call" },
       el("header", { class: "call-head" }, title, clock, liveDot, chip),
       banner,
+      hintBar,
+      scriptPanel,
       el("div", { class: "cols" },
         el("section", { class: "col" }, el("h2", {}, "Transcript"), transcript),
         el("section", { class: "col" }, el("h2", {}, "Notes"), notesCol)),
-      el("footer", { class: "call-foot" }, el("span", { class: "foot-left" }, holdBtn, managerLink), endBtn),
+      el("footer", { class: "call-foot" }, el("span", { class: "foot-left" }, holdBtn, mode === "talk" ? skipBtn : null, managerLink), endBtn),
       alertPanel.element,
-      startOverlay),
+      startOverlay,
+      setupOverlay),
   );
 
   // ---- state ----
@@ -185,7 +217,10 @@ export function renderCall({ root, query }: RouteContext): View {
         if (row) {
           row.bubble.classList.remove("partial");
         }
-        if (ev.side === "rep") lastClosedRep = ev.turn_id;
+        if (ev.side === "rep") {
+          lastClosedRep = ev.turn_id;
+          dispatch({ type: "rep_turn_closed" });
+        }
         break;
       }
       case "note":
@@ -220,11 +255,14 @@ export function renderCall({ root, query }: RouteContext): View {
     alertPanel.setConnected(false);
     window.clearInterval(timer);
     replay?.stop();
+    releaseAudio();
     liveDot.textContent = "● ENDED";
     liveDot.className = "livedot off";
     chip.textContent = "Ended";
     chip.className = "chip off";
     endBtn.disabled = true;
+    skipBtn.disabled = true;
+    setupOverlay.classList.add("hidden");
     const demoUrl = import.meta.env.VITE_DEMO_VIDEO_URL;
     banner.className = "banner";
     fill(banner,
@@ -258,38 +296,111 @@ export function renderCall({ root, query }: RouteContext): View {
     setChip();
   };
 
-  // ---- connect and play ----
-  const url = backendUrl(callId);
-  const problem = backendProblem(url, location.protocol);
-  if (problem) {
-    showEnded(problem, null);
-    return { dispose: () => void (ended = true) };
-  }
-  try {
-    socket = new CallSocket(url);
-  } catch (e) {
-    showEnded(`Could not open the connection: ${e instanceof Error ? e.message : String(e)}`, null);
-    return { dispose: () => void (ended = true) };
-  }
-  const sock = socket;
-  for (const type of ["transcript", "turn_closed", "note", "note_update", "alert", "status", "summary"] as const) {
-    sock.on(type, onEvent);
-  }
-  sock.on("close", (ev) => {
-    // Browsers report a rejected handshake (wrong ALLOWED_ORIGIN, server down) as 1006, not 1008.
-    const msg = ev.code === 1008 || !wentLive
-      ? "Could not connect to the Spot On server. Check that VITE_BACKEND_URL is right and that the backend's ALLOWED_ORIGIN is this site's origin."
-      : "Lost the connection to the Spot On server.";
-    showEnded(msg, null);
-  });
+  // ---- talk-as-rep step engine (pure state machine in talk-steps.ts) ----
+  let talk: TalkState | undefined;
+  let talkClips: Array<WavClip | undefined> = [];
 
-  endBtn.addEventListener("click", () => {
+  const renderScript = () => {
+    if (!talk) return;
+    const v = currentView(talk);
+    if (v.done) {
+      fill(scriptPanel,
+        el("h2", {}, "Script complete"),
+        el("p", { class: "prompt" }, "That was the last line. Press End call when you are ready to finish."),
+        ended ? null : el("button", { type: "button", class: "btn danger" }, "End call"));
+      scriptPanel.querySelector("button")?.addEventListener("click", () => endCall());
+      skipBtn.disabled = true;
+      return;
+    }
+    fill(scriptPanel,
+      el("h2", {}, "Read this (or say anything)"),
+      v.caption ? el("p", { class: "customer-line" }, el("span", { class: "who" }, "Customer says: "), `"${v.caption}"`) : null,
+      el("p", { class: "prompt" }, v.prompt ?? "Say whatever you like, then wait for the customer."),
+      el("p", { class: "step-meta" },
+        `Step ${v.position} of ${v.total}`,
+        v.planted
+          ? el("span", { class: "planted", title: "This line contains a deliberate mistake for Spot On to catch" },
+              el("span", { class: "dot" }), `planted mistake: ${v.planted}`)
+          : null));
+  };
+
+  const runEffects = (effects: TalkEffect[]) => {
+    for (const e of effects) {
+      if (e.type === "stop_clip") {
+        clipPlay?.stop();
+        clipPlay = undefined;
+      } else if (socket && talkClips[e.index]) {
+        const clip = talkClips[e.index]!;
+        // The customer clip is both played on the speakers and streamed as channel 1.
+        const id = ++clipId;
+        const sock = socket;
+        const r = startReplay(ctx, [{ channel: 1, clip }], (ch, pcm) => sock.sendAudio(ch, pcm));
+        clipPlay = r;
+        void r.done.then(() => {
+          if (id === clipId && !ended) dispatch({ type: "clip_ended" });
+        });
+      }
+    }
+  };
+
+  function dispatch(event: TalkEvent): void {
+    if (!talk || ended) return;
+    const r = advance(talk, event);
+    talk = r.state;
+    runEffects(r.effects);
+    renderScript();
+  }
+  skipBtn.addEventListener("click", () => dispatch({ type: "skip" }));
+
+  /** Stops every microphone/tab track, the customer clip and the pacing timers. Safe to call twice. */
+  function releaseAudio(): void {
+    streaming = false;
+    clipId++;
+    clipPlay?.stop();
+    clipPlay = undefined;
+    for (const c of captures.splice(0)) c.stop();
+  }
+
+  // ---- connect ----
+  const connect = (): CallSocket | null => {
+    const url = backendUrl(callId);
+    const problem = backendProblem(url, location.protocol);
+    if (problem) {
+      showEnded(problem, null);
+      return null;
+    }
+    let sock: CallSocket;
+    try {
+      sock = new CallSocket(url);
+    } catch (e) {
+      showEnded(`Could not open the connection: ${e instanceof Error ? e.message : String(e)}`, null);
+      return null;
+    }
+    socket = sock;
+    for (const type of ["transcript", "turn_closed", "note", "note_update", "alert", "status", "summary"] as const) {
+      sock.on(type, onEvent);
+    }
+    sock.on("close", (ev) => {
+      // Browsers report a rejected handshake (wrong ALLOWED_ORIGIN, server down) as 1006, not 1008.
+      const msg = ev.code === 1008 || !wentLive
+        ? "Could not connect to the Spot On server. Check that VITE_BACKEND_URL is right and that the backend's ALLOWED_ORIGIN is this site's origin."
+        : "Lost the connection to the Spot On server.";
+      showEnded(msg, null);
+    });
+    return sock;
+  };
+
+  function endCall(): void {
     socket?.send({ type: "end" });
     replay?.stop(); // the server answers with status "ended"
+    releaseAudio();
     endBtn.disabled = true;
-  });
+    skipBtn.disabled = true;
+  }
+  endBtn.addEventListener("click", endCall);
 
   const run = async () => {
+    const sock = socket!;
     const entry: CallInfo | undefined = (await loadCalls().catch(() => [])).find((c) => c.id === scriptId);
     customerName = entry?.customer_name ?? customerId;
     title.textContent = `Spot On · Call with ${customerName}`;
@@ -313,9 +424,124 @@ export function renderCall({ root, query }: RouteContext): View {
     }
   };
 
-  run().catch((e: unknown) => {
-    if (!ended) showEnded(e instanceof Error ? e.message : String(e), null);
-  });
+  // ---- talk / live: permission step, then devices, then the socket ----
+  const setup = (heading: string, intro: string, support: ReturnType<typeof micSupport>, onGo: () => Promise<void>) => {
+    const go = el("button", { type: "button", class: "btn primary big" }, mode === "talk" ? "Allow microphone and start" : "Choose the tab and start");
+    const msg = el("p", { class: "setup-msg", role: "alert" });
+    if (!support.ok) {
+      go.disabled = true;
+      msg.textContent = support.message;
+      msg.className = "setup-msg notice";
+    }
+    fill(setupCard,
+      el("h2", {}, heading),
+      el("p", {}, intro),
+      el("p", { class: "notice" }, HEADPHONES),
+      el("p", { class: "muted small" }, PRIVACY),
+      msg,
+      el("div", { class: "setup-actions" }, go, el("a", { class: "btn", href: "/", "data-link": true }, "Back to the start")));
+    go.addEventListener("click", () => {
+      go.disabled = true;
+      go.textContent = "Starting…";
+      msg.className = "setup-msg";
+      msg.textContent = "";
+      onGo().catch((e: unknown) => {
+        releaseAudio(); // a granted mic or share must not stay open if the call never starts
+        if (ended) return;
+        go.disabled = false;
+        go.textContent = "Try again";
+        msg.className = "setup-msg notice";
+        msg.textContent = e instanceof UserFacingError ? e.message : e instanceof Error ? e.message : String(e);
+      });
+    });
+  };
+
+  const beginCall = async (sock: CallSocket, startAudio: () => void) => {
+    await sock.opened();
+    if (ended) return;
+    sock.start({
+      type: "start", mode, script_id: mode === "talk" ? talkScriptId : null, customer_id: customerId, lang, noise,
+    });
+    setupOverlay.classList.add("hidden");
+    endBtn.disabled = false;
+    streaming = true;
+    startAudio();
+  };
+
+  const onTabEnded = () => {
+    if (ended) return;
+    banner.className = "banner info";
+    banner.replaceChildren(
+      "Tab sharing stopped, so the customer's audio has ended. Your microphone is still being checked; press End call when you are done.");
+  };
+
+  const talkGo = async () => {
+    await ctx.resume();
+    // Fetch the script first: nothing is opened if it is broken.
+    let script;
+    try {
+      const res = await fetch(`/calls/${talkScriptId}/script.json`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      script = parseScript(await res.json());
+    } catch (e) {
+      throw new UserFacingError(`Could not load the call script: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    let mic: Capture;
+    try {
+      mic = await micSource(ctx, (pcm) => streaming && socket?.sendAudio(0, pcm));
+    } catch (e) {
+      throw new UserFacingError(micErrorMessage(e));
+    }
+    if (ended) return void mic.stop();
+    captures.push(mic);
+    talkClips = await Promise.all(
+      script.steps.map((st) => (st.customer_clip ? wavSource(ctx, st.customer_clip) : Promise.resolve(undefined))));
+    if (ended) return;
+    const sock = connect();
+    if (!sock) return;
+    talk = initTalk(script.steps);
+    renderScript();
+    await beginCall(sock, () => {
+      skipBtn.disabled = false;
+      dispatch({ type: "start" });
+    });
+  };
+
+  const liveGo = async () => {
+    await ctx.resume();
+    let mic: Capture;
+    try {
+      mic = await micSource(ctx, (pcm) => streaming && socket?.sendAudio(0, pcm));
+    } catch (e) {
+      throw new UserFacingError(micErrorMessage(e));
+    }
+    if (ended) return void mic.stop();
+    captures.push(mic);
+    let tab: Capture;
+    try {
+      tab = await tabSource(ctx, (pcm) => streaming && socket?.sendAudio(1, pcm), onTabEnded);
+    } catch (e) {
+      throw new UserFacingError(e instanceof NoTabAudioError ? tabAudioMissingMessage() : tabErrorMessage(e));
+    }
+    if (ended) return void tab.stop();
+    captures.push(tab);
+    const sock = connect();
+    if (!sock) return;
+    await beginCall(sock, () => {});
+  };
+
+  if (mode === "replay") {
+    if (!connect()) return { dispose: () => void (ended = true) };
+    run().catch((e: unknown) => {
+      if (!ended) showEnded(e instanceof Error ? e.message : String(e), null);
+    });
+  } else if (mode === "talk") {
+    setup("Talk as the rep", "You are the rep. Spot On plays the customer, listens to you through your microphone, and shows a note when something you say does not match store data. Read the lines shown, or say anything.",
+      micSupport(navigator), talkGo);
+  } else {
+    setup("Live call (tab audio)", "Share the browser tab that plays the call: Spot On hears the customer from that tab and you through your microphone. In Chrome's picker choose the tab and tick 'Share tab audio'.",
+      liveSupport(), liveGo);
+  }
 
   return {
     dispose() {
@@ -323,6 +549,7 @@ export function renderCall({ root, query }: RouteContext): View {
       window.clearInterval(timer);
       alertPanel.dispose();
       replay?.stop();
+      releaseAudio();
       socket?.close();
       if (ctx.state !== "closed") void ctx.close();
     },

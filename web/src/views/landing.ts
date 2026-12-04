@@ -1,5 +1,6 @@
 import { el } from "../dom";
 import type { RouteContext } from "../router";
+import { liveCaptureSupport, micSupport } from "../audio/capture";
 import type { CallInfo, Lang, NoiseLevel } from "../types";
 
 const LANGS: Array<{ value: Lang; label: string }> = [
@@ -60,7 +61,15 @@ export function renderLanding({ root }: RouteContext): void {
   for (const n of NOISE) noise.append(el("button", { type: "button", class: n.value === "off" ? "on" : "", disabled: true }, n.label));
 
   let talkLang: Lang = "en";
-  const talkLink = el("a", { class: "btn primary", href: callUrl({ mode: "talk", lang: talkLang }), "data-link": true }, "Start talking");
+  const talkParams = (l: Lang) => ({
+    mode: "talk", script: l === "en" ? "talk-en" : "talk-hi", customer: "CUS-001", lang: l, noise: "off",
+  });
+  const talkLink = el("a", { class: "btn primary", href: callUrl(talkParams(talkLang)), "data-link": true }, "Start talking");
+  const mic = micSupport(navigator);
+  const live = mic.ok ? liveCaptureSupport(navigator.userAgent, navigator) : mic;
+  const liveLink = live.ok
+    ? el("a", { class: "small", href: callUrl({ mode: "live", customer: "CUS-001", lang: "en", noise: "off" }), "data-link": true }, "Live call (Chrome, tab audio)")
+    : el("span", { class: "small muted", title: live.message }, "Live call needs desktop Chrome (not available in this browser)");
 
   root.append(
     el("main", { class: "page" },
@@ -81,13 +90,13 @@ export function renderLanding({ root }: RouteContext): void {
         el("section", { class: "card big" },
           el("h2", {}, "Talk as the rep"),
           el("p", { class: "muted" }, "Use your microphone and say the lines yourself. Ask mode works here too."),
-          langTabs((l) => { talkLang = l; talkLink.setAttribute("href", callUrl({ mode: "talk", lang: talkLang })); }, talkLang),
+          langTabs((l) => { talkLang = l; talkLink.setAttribute("href", callUrl(talkParams(talkLang))); }, talkLang),
           el("div", { class: "spacer" }),
           talkLink)),
       el("nav", { class: "links" },
         el("a", { href: "/ask", "data-link": true }, "Ask about all calls"),
         el("a", { href: "/results", "data-link": true }, "Results"),
-        el("a", { class: "small", href: callUrl({ mode: "live", lang: "en" }), "data-link": true }, "Live call (Chrome, tab audio)"))),
+        liveLink)),
   );
 
   loadCalls().then(

@@ -73,24 +73,81 @@ export function startReplay(
   };
 }
 
-/** Microphone through the worklet. Wired into the talk-as-the-rep flow in Task 11. */
-export async function micSource(
+export interface Capture {
+  stop(): void;
+}
+
+/** Routes a MediaStream through the PCM worklet. stop() releases every track and node. */
+async function streamSource(
+  ctx: AudioContext,
+  stream: MediaStream,
+  onFrame: (pcm: Int16Array) => void,
+): Promise<Capture> {
+  try {
+    await ctx.audioWorklet.addModule(workletUrl);
+    const node = new AudioWorkletNode(ctx, "pcm-framer");
+    node.port.onmessage = (e: MessageEvent<Int16Array>) => onFrame(e.data);
+    const src = ctx.createMediaStreamSource(stream);
+    // Some browsers only pull a worklet that reaches the destination; a muted gain keeps it silent.
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    src.connect(node);
+    node.connect(mute);
+    mute.connect(ctx.destination);
+    return {
+      stop() {
+        node.port.onmessage = null;
+        src.disconnect();
+        node.disconnect();
+        mute.disconnect();
+        stream.getTracks().forEach((t) => t.stop());
+      },
+    };
+  } catch (e) {
+    stream.getTracks().forEach((t) => t.stop()); // never leave a granted microphone or share open
+    throw e;
+  }
+}
+
+/** The rep's microphone as PCM frames. Echo cancellation stays on: the customer clip plays on the speakers. */
+export async function micSource(ctx: AudioContext, onFrame: (pcm: Int16Array) => void): Promise<Capture> {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+  });
+  return streamSource(ctx, stream, onFrame);
+}
+
+/** Thrown by tabSource when the share has no audio track ("Share tab audio" was not ticked). */
+export class NoTabAudioError extends Error {
+  constructor() {
+    super("no tab audio");
+    this.name = "NoTabAudioError";
+  }
+}
+
+/**
+ * Audio of a browser tab (Chrome): getDisplayMedia needs video:true to show the picker, but only
+ * the audio track is kept; the video track is stopped at once. `onEnded` fires if the user stops
+ * sharing later.
+ */
+export async function tabSource(
   ctx: AudioContext,
   onFrame: (pcm: Int16Array) => void,
-): Promise<{ stop(): void }> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true },
-  });
-  await ctx.audioWorklet.addModule(workletUrl);
-  const node = new AudioWorkletNode(ctx, "pcm-framer");
-  node.port.onmessage = (e: MessageEvent<Int16Array>) => onFrame(e.data);
-  const src = ctx.createMediaStreamSource(stream);
-  src.connect(node);
+  onEnded: () => void,
+): Promise<Capture> {
+  const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+  for (const v of stream.getVideoTracks()) {
+    v.stop();
+    stream.removeTrack(v);
+  }
+  const audio = stream.getAudioTracks();
+  if (audio.length === 0) throw new NoTabAudioError();
+  audio[0].addEventListener("ended", onEnded, { once: true });
+  const cap = await streamSource(ctx, stream, onFrame);
   return {
     stop() {
-      src.disconnect();
-      node.disconnect();
-      stream.getTracks().forEach((t) => t.stop());
+      audio[0].removeEventListener("ended", onEnded);
+      cap.stop();
     },
   };
 }

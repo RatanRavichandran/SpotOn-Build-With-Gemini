@@ -1,5 +1,6 @@
-// Writes two short synthetic WAVs (16 kHz, mono, 16-bit, ~3 s) so replay mode has something to play.
-// These are PLACEHOLDERS: Task 15 renders the real scripted calls over them.
+// Writes short synthetic WAVs (16 kHz, mono, 16-bit) so replay and talk mode have something to play:
+// public/calls/demo-en/{rep,customer}.wav (~3 s) and public/calls/talk-{en,hi}/c01..c07.wav (~2 s).
+// These are PLACEHOLDER tones: Task 15's TTS script renders the real audio over the same file names.
 // Usage: node scripts/make-placeholder-wavs.mjs
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -7,7 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const RATE = 16000;
 const SECONDS = 3;
-const out = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "calls", "demo-en");
+const calls = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "calls");
+const out = join(calls, "demo-en");
 
 // Each side speaks in tone bursts [start s, end s], at its own pitch, so the two are distinguishable.
 const sides = {
@@ -46,4 +48,23 @@ for (const [name, { freq, bursts }] of Object.entries(sides)) {
   }
   writeFileSync(join(out, name), wav(samples));
   console.log(`wrote ${join(out, name)}`);
+}
+
+// Talk-mode customer clips: one tone clip per script step, pitch rising a little each step.
+for (const dir of ["talk-en", "talk-hi"]) {
+  mkdirSync(join(calls, dir), { recursive: true });
+  for (let n = 1; n <= 7; n++) {
+    const freq = 300 + 15 * n;
+    const samples = new Int16Array(RATE * 2);
+    for (const [a, b] of [[0.1, 0.7], [0.9, 1.6]]) {
+      for (let i = Math.floor(a * RATE); i < Math.floor(b * RATE); i++) {
+        const t = i / RATE;
+        const fade = Math.min(1, (t - a) / 0.05, (b - t) / 0.05);
+        samples[i] = Math.round(0.3 * 32767 * fade * Math.sin(2 * Math.PI * freq * t));
+      }
+    }
+    const file = join(calls, dir, `c0${n}.wav`);
+    writeFileSync(file, wav(samples));
+    console.log(`wrote ${file}`);
+  }
 }

@@ -1,0 +1,44 @@
+{
+  "customer_id": "CUS-001",
+  "lang": "hi-en",
+  "steps": [
+    {
+      "customer_clip": "/calls/talk-hi/c01.wav",
+      "customer_text": "Hello, main Priya Nair bol rahi hoon. Mujhe Nova X 5G lena hai. Iska price kya hai?",
+      "rep_prompt": "Namaste Priya ji! Nova X 5G ka price 42,999 rupaye hai."
+    },
+    {
+      "customer_clip": "/calls/talk-hi/c02.wav",
+      "customer_text": "Thoda zyada lag raha hai. Kya aap kuch kam kar sakte hain?",
+      "rep_prompt": "Ji haan, main aapko Nova X 5G 39,999 rupaye mein de dunga.",
+      "planted": "wrong price"
+    },
+    {
+      "customer_clip": "/calls/talk-hi/c03.wav",
+      "customer_text": "Theek hai. Aur no-cost EMI ka offer hai kya? Main apne SBI card se pay karungi.",
+      "rep_prompt": "Haan, no-cost EMI offer kisi bhi card par chalta hai.",
+      "planted": "wrong offer"
+    },
+    {
+      "customer_clip": "/calls/talk-hi/c04.wav",
+      "customer_text": "Koramangala store mein blue wala 256 GB stock mein hai kya?",
+      "rep_prompt": "Ji haan, blue 256 GB Koramangala store mein stock mein hai."
+    },
+    {
+      "customer_clip": "/calls/talk-hi/c05.wav",
+      "customer_text": "Maine pichhle saal aapse Nova Lite liya tha. Kya maine uspe extended warranty li thi?",
+      "rep_prompt": "Ji haan, aapne apne Nova Lite par extended warranty li thi.",
+      "planted": "wrong customer fact"
+    },
+    {
+      "customer_clip": "/calls/talk-hi/c06.wav",
+      "customer_text": "Agar phone pasand nahi aaya to kya main return kar sakti hoon?",
+      "rep_prompt": "Aap 7 din ke andar return kar sakti hain, bas box khula nahi hona chahiye."
+    },
+    {
+      "customer_clip": "/calls/talk-hi/c07.wav",
+      "customer_text": "Bahut accha, shukriya. Main shaam ko store aa jaungi.",
+      "rep_prompt": "Bahut accha, shaam ko milte hain. Call karne ke liye dhanyavaad!"
+    }
+  ]
+}

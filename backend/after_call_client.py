@@ -47,7 +47,7 @@ class AfterCallClient:
         self.settings = settings
         self._load_engine = load_engine or self._configured_engine
         # Managed Vertex sessions support TTL. A local AdkApp uses InMemorySessionService.
-        self._session_options = {"ttl": "3600s"} if load_engine is None else {}
+        self._session_options = {"ttl": "86400s"} if load_engine is None else {}
 
     def _configured_engine(self):
         from vertexai import Client

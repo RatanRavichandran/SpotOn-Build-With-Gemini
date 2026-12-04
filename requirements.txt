@@ -7,6 +7,7 @@ google-genai
 google-adk
 google-cloud-firestore
 google-cloud-bigquery
+sqlglot==30.36.0
 google-cloud-discoveryengine
 google-cloud-aiplatform[agent_engines]
 pytest

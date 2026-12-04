@@ -1,6 +1,8 @@
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+ANALYST_MAX_TURNS = 12
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
@@ -29,7 +31,9 @@ class Settings(BaseSettings):
 
     allowed_origin: str = ""
     after_call_agent_id: str = ""
+    after_call_firestore_project: str = ""
     analyst_agent_id: str = ""
+    analyst_bq_project: str = ""
 
 
 settings = Settings()

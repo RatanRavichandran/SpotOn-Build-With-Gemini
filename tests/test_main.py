@@ -69,6 +69,16 @@ def test_websocket_rejects_foreign_origin(a, path):
     assert e.value.code == 1008
 
 
+def test_public_audio_cannot_set_a_curated_source(a):
+    with a.client.websocket_connect("/ws/call/c1") as ws:
+        ws.send_json({**START, "source": "test"})
+        assert ws.receive_json()["state"] == "live"
+        ws.send_json({"type": "end"})
+        assert ws.receive_json()["state"] == "ended"
+    assert a.logger.started[0][1]["mode"] == "replay"
+    assert "source" not in a.logger.started[0][1]
+
+
 def test_call_end_message_ends_call_and_summary_reaches_manager(a):
     with a.client.websocket_connect("/ws/manager/c1", headers={"origin": ORIGIN}) as mgr:
         with a.client.websocket_connect("/ws/call/c1", headers={"origin": ORIGIN}) as ws:

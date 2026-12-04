@@ -28,6 +28,31 @@ h1, h2, h3 { margin: 0; }
 
 .page { max-width: 1040px; margin: 0 auto; padding: 40px 24px; }
 .page.narrow { max-width: 640px; }
+
+.ask-page { max-width: 880px; }
+.ask-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 22px; }
+.ask-chat, .ask-evidence { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: clamp(16px, 4vw, 28px); }
+.ask-chat h2, .ask-evidence h2 { font-size: 1.15rem; }
+.ask-suggestions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 24px; }
+.ask-suggestion { text-align: left; background: var(--bg); }
+.ask-suggestion:hover:not(:disabled) { border-color: var(--accent); }
+.ask-messages { display: grid; gap: 12px; }
+.ask-message { max-width: 100%; border-radius: 10px; padding: 12px 15px; overflow-wrap: anywhere; line-height: 1.55; }
+.ask-user { justify-self: end; background: var(--rep-bg); color: var(--rep-fg); }
+.ask-assistant { background: var(--bg); min-width: 0; }
+.ask-answer { margin: 0; white-space: pre-wrap; }
+.ask-query { margin-top: 8px; font-size: 0.9rem; }
+.ask-query summary { cursor: pointer; color: var(--accent); width: fit-content; }
+.ask-query pre { max-width: 100%; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-status:not(:empty) { margin: 12px 0; }
+.ask-form { display: grid; gap: 6px; }
+.ask-compose { display: flex; align-items: end; gap: 8px; }
+.ask-compose textarea { flex: 1; min-width: 0; resize: vertical; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; font: inherit; color: var(--text); }
+.ask-evidence { margin-top: 20px; }
+.ask-evidence img { display: block; width: 100%; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; }
+@media (max-width: 540px) {
+  .ask-suggestions { grid-template-columns: 1fr; }
+}
 .hero h1 { font-size: 2.6rem; letter-spacing: -0.02em; }
 .pitch { font-size: 1.15rem; color: var(--muted); max-width: 46rem; margin: 8px 0 28px; }
 .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }

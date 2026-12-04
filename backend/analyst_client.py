@@ -1,5 +1,6 @@
 """Bounded public chat access to the call analyst's Agent Engine sessions."""
 import asyncio
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from contextlib import aclosing
 from dataclasses import dataclass
@@ -11,6 +12,9 @@ from pydantic import BaseModel
 from config.settings import ANALYST_MAX_TURNS, settings as default_settings
 
 ANALYST_TIMEOUT_S = 32.0
+REQUEST_WINDOW_S = 60
+REQUESTS_PER_PEER = 8
+REQUESTS_PER_INSTANCE = 40
 SESSION_TTL_S = 1_800
 ENGINE_SESSION_TTL_S = 86_400
 MAX_SESSIONS = 128
@@ -33,6 +37,28 @@ class AnalystAnswer(BaseModel):
     sql: str | None = None
 
 
+class AnalystRequestBudget:
+    """Roll per-peer and aggregate counters forward using the same bounded queue."""
+
+    def __init__(self):
+        self._requests: deque[tuple[float, str | None]] = deque()
+        self._by_peer: dict[str | None, int] = {}
+
+    def admit(self, peer: str | None) -> bool:
+        now = monotonic()
+        while self._requests and self._requests[0][0] <= now - REQUEST_WINDOW_S:
+            _, old_peer = self._requests.popleft()
+            self._by_peer[old_peer] -= 1
+            if self._by_peer[old_peer] == 0:
+                del self._by_peer[old_peer]
+        count = self._by_peer.get(peer, 0)
+        if len(self._requests) >= REQUESTS_PER_INSTANCE or count >= REQUESTS_PER_PEER:
+            return False
+        self._requests.append((now, peer))
+        self._by_peer[peer] = count + 1
+        return True
+
+
 @dataclass
 class _Conversation:
     expires_at: float
@@ -47,7 +73,7 @@ class AnalystClient:
         self._load_engine = load_engine or self._configured_engine
         self._session_options = {"ttl": f"{ENGINE_SESSION_TTL_S}s"} if load_engine is None else {}
         self._engine_task: asyncio.Task | None = None
-        self._conversations: dict[str, _Conversation] = {}
+        self._conversations: OrderedDict[str, _Conversation] = OrderedDict()
         self._active = 0
 
     def _configured_engine(self):
@@ -95,14 +121,17 @@ class AnalystClient:
             raise AnalystBusy
         if conversation is None:
             if len(self._conversations) >= MAX_SESSIONS:
-                raise AnalystBusy
+                idle = next((key for key, item in self._conversations.items() if not item.active), None)
+                if idle is None:
+                    raise AnalystBusy
+                del self._conversations[idle]
             conversation = self._conversations[session_id] = _Conversation(now + SESSION_TTL_S)
         if conversation.turns >= ANALYST_MAX_TURNS:
             raise AnalystSessionLimit
 
         self._active += 1
         conversation.active = True
-        conversation.turns += 1
+        self._conversations.move_to_end(session_id)
         try:
             async with asyncio.timeout(ANALYST_TIMEOUT_S):
                 engine = await self._get_engine()
@@ -113,10 +142,13 @@ class AnalystClient:
                     user_id=user_id, session_id=conversation.upstream_id, message=message,
                     run_config={"max_llm_calls": 8},
                 )
+                conversation.turns += 1
                 return await _read_answer(stream)
         finally:
             conversation.active = False
             self._active -= 1
+            if conversation.turns == 0:
+                del self._conversations[session_id]
 
 
 async def _read_answer(stream) -> AnalystAnswer:

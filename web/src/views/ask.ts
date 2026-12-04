@@ -9,7 +9,7 @@ const QUESTIONS = [
   "How do Hinglish calls compare to English?",
 ] as const;
 const evidence = Object.values(import.meta.glob<string>(
-  "../../../docs/media/gemini-enterprise.png", { eager: true, query: "?url", import: "default" },
+  "../assets/gemini-enterprise.png", { eager: true, query: "?url", import: "default" },
 ))[0];
 
 interface Answer {
@@ -94,7 +94,7 @@ export function renderAsk({ root }: RouteContext): View {
         el("details", { class: "ask-query" },
           el("summary", {}, "Show the query"),
           typeof data.sql === "string" && data.sql
-            ? el("pre", {}, data.sql) : el("p", { class: "muted" }, "No query was run for this answer."),
+            ? el("pre", {}, data.sql) : el("p", { class: "muted" }, "No completed query to show."),
         ),
       ));
       status.textContent = "";

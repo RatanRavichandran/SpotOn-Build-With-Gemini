@@ -16,7 +16,9 @@ from pydantic import BaseModel, ConfigDict, Field, UUID4, ValidationError, field
 
 from backend.actions import approve_action
 from backend.after_call_client import DRAFT_BODY_LIMIT, AfterCallClient
-from backend.analyst_client import AnalystAnswer, AnalystBusy, AnalystClient, AnalystSessionLimit
+from backend.analyst_client import (
+    REQUEST_WINDOW_S, AnalystAnswer, AnalystBusy, AnalystClient, AnalystRequestBudget, AnalystSessionLimit,
+)
 from backend.call import CallDeps, CallSession, ManagerHub
 from backend.models import DraftKind
 from config.settings import settings as default_settings
@@ -141,6 +143,7 @@ def create_app(settings=default_settings,
     hub = ManagerHub()
     app.state.hub = hub
     factory = deps_factory or (lambda h: build_deps(settings, h))
+    analyst_budget = AnalystRequestBudget()
     if analyst is None and settings.analyst_agent_id:
         analyst = AnalystClient(settings)
 
@@ -159,8 +162,12 @@ def create_app(settings=default_settings,
 
     @app.post("/api/analyst", response_model=AnalystAnswer, response_model_exclude_none=True)
     async def ask_analyst(request: Request):
-        if not origin_ok(request):
+        if request.headers.get("origin") not in origins:
             raise HTTPException(403, "Origin is not allowed")
+        peer = request.client.host if request.client is not None else None
+        if not analyst_budget.admit(peer):
+            raise HTTPException(429, "The analyst is busy. Try again shortly.",
+                                headers={"Retry-After": str(REQUEST_WINDOW_S)})
         if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
             raise HTTPException(415, "Send an application/json request")
         body = bytearray()

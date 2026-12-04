@@ -7,6 +7,8 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+ORIGIN = "https://spot-on.example"
+
 
 @pytest.fixture
 def analyst(monkeypatch):
@@ -134,16 +136,16 @@ def test_analyst_reuses_engine_sessions_and_reports_executed_sql():
     from config.settings import Settings
 
     engine = FakeEngine()
-    origin = "https://spot-on.example"
-    settings = Settings(allowed_origin=origin)
+    settings = Settings(allowed_origin=ORIGIN)
     with TestClient(create_app(settings, analyst=AnalystClient(settings, lambda: engine))) as client:
         browser_session = str(uuid4())
         for message in ("Which calls?", "Any in Hinglish?"):
             response = client.post("/api/analyst", json={
                 "session_id": browser_session, "message": message,
-            }, headers={"Origin": origin})
+            }, headers={"Origin": ORIGIN})
             assert response.json() == {"answer": "No calls matched.", "sql": "SELECT safe"}
-        client.post("/api/analyst", json={"session_id": str(uuid4()), "message": "Other chat"})
+        client.post("/api/analyst", json={"session_id": str(uuid4()), "message": "Other chat"},
+                    headers={"Origin": ORIGIN})
     assert len(engine.sessions) == 2
     assert engine.queries[0][0] == engine.queries[1][0] != engine.queries[2][0]
 
@@ -154,16 +156,97 @@ def test_analyst_rejects_foreign_origin_and_oversize_or_invalid_messages():
     from config.settings import Settings
 
     engine = FakeEngine()
-    settings = Settings(allowed_origin="https://spot-on.example")
+    settings = Settings(allowed_origin=ORIGIN)
     with TestClient(create_app(settings, analyst=AnalystClient(settings, lambda: engine))) as client:
         request = {"session_id": str(uuid4()), "message": "What changed?"}
         assert client.post("/api/analyst", json=request, headers={"Origin": "https://other.example"}).status_code == 403
-        assert client.post("/api/analyst", json=dict(request, message=" ")).status_code == 422
-        assert client.post("/api/analyst", json=dict(request, session_id="invalid")).status_code == 422
-        assert client.post("/api/analyst", json=dict(request, message="x" * 9000)).status_code == 413
+        assert client.post("/api/analyst", json=request).status_code == 403
+        headers = {"Origin": ORIGIN}
+        assert client.post("/api/analyst", json=dict(request, message=" "), headers=headers).status_code == 422
+        assert client.post("/api/analyst", json=dict(request, session_id="invalid"), headers=headers).status_code == 422
+        assert client.post("/api/analyst", json=dict(request, message="x" * 9000), headers=headers).status_code == 413
     assert not engine.sessions
 
 
+def test_analyst_limits_peer_bursts_and_rotation_until_window_expires(monkeypatch):
+    from backend import analyst_client
+    from backend.main import create_app
+    from config.settings import Settings
+
+    settings = Settings(allowed_origin=ORIGIN)
+    engine = FakeEngine()
+    now = 0.0
+    monkeypatch.setattr(analyst_client, "monotonic", lambda: now)
+    monkeypatch.setattr(analyst_client, "REQUESTS_PER_PEER", 2, raising=False)
+    monkeypatch.setattr(analyst_client, "REQUESTS_PER_INSTANCE", 3, raising=False)
+    app = create_app(settings, analyst=analyst_client.AnalystClient(settings, lambda: engine))
+
+    def send(peer):
+        with TestClient(app, client=(peer, 12345)) as client:
+            return client.post("/api/analyst", headers={"Origin": ORIGIN},
+                               json={"session_id": str(uuid4()), "message": "How many calls?"})
+
+    assert send("192.0.2.1").status_code == 200
+    assert send("192.0.2.1").status_code == 200
+    assert send("192.0.2.1").status_code == 429
+    assert send("192.0.2.2").status_code == 200
+    assert send("192.0.2.3").status_code == 429
+    assert len(engine.queries) == 3
+    now = 60.0
+    assert send("192.0.2.1").status_code == 200
+
+
+async def test_analyst_releases_failed_session_starts_and_reloads_evicted_chats(monkeypatch):
+    from backend import analyst_client
+
+    monkeypatch.setattr(analyst_client, "MAX_SESSIONS", 1)
+    engine = FakeEngine()
+    browser_session = str(uuid4())
+    failing_session = str(uuid4())
+    original_create = engine.async_create_session
+
+    async def create_session(*, user_id, session_id):
+        if session_id == failing_session:
+            raise RuntimeError("Session unavailable")
+        return await original_create(user_id=user_id, session_id=session_id)
+
+    engine.async_create_session = create_session
+    client = analyst_client.AnalystClient(load_engine=lambda: engine)
+    with pytest.raises(RuntimeError, match="Session unavailable"):
+        await client.ask(failing_session, "First attempt")
+    assert not client._conversations
+    assert (await client.ask(browser_session, "Question")).answer
+    assert (await client.ask(str(uuid4()), "Another chat")).answer
+    assert (await client.ask(browser_session, "Follow up")).answer
+    assert sum(map(len, engine.sessions.values())) == 2
+
+
+async def test_analyst_preserves_active_chats_at_cache_capacity(monkeypatch):
+    from backend import analyst_client
+
+    monkeypatch.setattr(analyst_client, "MAX_SESSIONS", 1)
+    engine = FakeEngine()
+    started = asyncio.Event()
+    unblock = asyncio.Event()
+    original_stream = engine.async_stream_query
+
+    async def wait_for_test(**kwargs):
+        started.set()
+        await unblock.wait()
+        async for event in original_stream(**kwargs):
+            yield event
+
+    engine.async_stream_query = wait_for_test
+    session_id = str(uuid4())
+    client = analyst_client.AnalystClient(load_engine=lambda: engine)
+    inflight = asyncio.create_task(client.ask(session_id, "Question"))
+    await asyncio.wait_for(started.wait(), 1)
+    try:
+        with pytest.raises(analyst_client.AnalystBusy):
+            await client.ask(str(uuid4()), "Another chat")
+    finally:
+        unblock.set()
+        assert (await inflight).answer
 async def test_analyst_deadline_releases_the_conversation(monkeypatch):
     from backend import analyst_client
 

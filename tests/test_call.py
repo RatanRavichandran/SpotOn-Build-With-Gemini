@@ -555,3 +555,44 @@ async def test_end_does_not_wait_on_a_half_open_live_socket(monkeypatch):
     await h.start()
     await asyncio.wait_for(h.stop("disconnect"), 1)
     assert [(c, r) for c, r, _ in h.logger.finished] == [("call-1", "disconnect")]
+
+# ----------------------------------------------------------------------------- fixed_ids wiring
+def _price(i, result, speaker="rep", pid="nova-x-5g"):
+    stmt = Statement(id=f"s-{i:04d}", speaker=speaker, type="PRICE", text="The Nova X 5G is X",
+                     details={"product_id": pid}, turn_id="rep-t-001", t_spoken_end=1000.0)
+    chk = CheckResult(id=stmt.id, speaker=speaker, type="PRICE", text=stmt.text,
+                      details=stmt.details, result=result, confidence=0.9, seriousness="HIGH")
+    return stmt, chk
+
+
+def _decide(h, i, result):
+    stmt, chk = _price(i, result)
+    h.session._decide(chk, stmt, {"turn_closed": 1000.0, "spotted": 1000.0})
+
+
+async def test_fixing_check_passes_fixed_note_id():
+    h = Harness()
+    _decide(h, 1, "WRONG")
+    _decide(h, 2, "CORRECT")
+    assert [c[2] for c in h.logger.checks] == ["note", "fixed"]
+    assert h.logger.fixed_ids == [None, ["s-0001"]]
+
+
+async def test_one_correct_check_fixing_two_notes_passes_both_ids():
+    h = Harness()
+    _decide(h, 1, "WRONG")
+    h.clock.t += settings.dedupe_s + 1  # outside the dedupe window: a second note is created
+    _decide(h, 2, "WRONG")
+    assert [c[2] for c in h.logger.checks] == ["note", "note"]
+    _decide(h, 3, "CORRECT")
+    assert h.logger.checks[-1][2] == "fixed"
+    assert h.logger.fixed_ids[-1] == ["s-0001", "s-0002"]
+
+
+async def test_seen_update_is_not_a_fixed_id():
+    h = Harness()
+    _decide(h, 1, "WRONG")
+    await h.session.on_control({"type": "mark_seen", "note_id": "s-0001"})
+    _decide(h, 2, "CORRECT")  # a seen note is no longer open, so nothing is fixed
+    assert h.logger.checks[-1][2] == "quiet"
+    assert h.logger.fixed_ids[-1] is None

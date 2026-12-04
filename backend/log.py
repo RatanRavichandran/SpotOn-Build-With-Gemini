@@ -60,7 +60,6 @@ class _Call:
     fixed: int = 0
     alerts: int = 0
     fixed_note_ids: set[str] = field(default_factory=set)
-    note_created: dict[str, str] = field(default_factory=dict)
 
 
 def _now() -> str:
@@ -105,8 +104,6 @@ class CallLogger:
         now = _now()
         c.checked += 1
         c.notes += action == "note"
-        if action == "note":
-            c.note_created[check.id] = now
         if action == "fixed":
             c.fixed_note_ids.update(fixed_ids or [])
         stages = _stages(stage_ms)

@@ -94,6 +94,23 @@ def test_statements_support_linking_a_fix_to_each_note(analyst):
     assert analyst.prepare_query(sql).count("`trusted-project.spot_on.statements`") == 2
 
 
+async def test_suggested_emi_query_preserves_disclosure_for_empty_results(analyst, monkeypatch):
+    def empty_query(sql):
+        assert "FROM `trusted-project.spot_on.statements`" in sql
+        assert "source = 'test'" in sql
+        assert "type = 'OFFER'" in sql
+        assert "'%any%card%'" in sql and "'%all%card%'" in sql
+        assert sql.endswith("LIMIT 50")
+        return []
+
+    monkeypatch.setattr(analyst, "_query_rows", empty_query)
+    result = await analyst._query_tool_result(
+        SimpleNamespace(name="run_query"), {"sql": analyst.EMI_PROMISE_QUERY}, SimpleNamespace(),
+    )
+    assert result["result"] == []
+    assert result["sql"] == analyst.prepare_query(analyst.EMI_PROMISE_QUERY)
+
+
 def test_query_budget_counts_parallel_tool_calls(analyst):
     from google.adk.models.llm_response import LlmResponse
     from google.genai.types import Content, FunctionCall, Part

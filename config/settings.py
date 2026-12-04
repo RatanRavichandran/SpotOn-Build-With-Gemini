@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     live_model: str = "gemini-3.8-live"
     spot_model: str = "gemini-3.5-flash-lite"
     check_model: str = "gemini-3.8-flash"
+    tts_model: str = "gemini-3.8-flash-tts"  # test-call and noise rendering only (scripts/)
+    tts_location: str = "global"
     use_vertex: bool = Field(True, validation_alias=AliasChoices("GOOGLE_GENAI_USE_VERTEXAI", "use_vertex"))
     vais_datastore_id: str = ""
     bq_dataset: str = "spot_on"
@@ -30,6 +32,8 @@ class Settings(BaseSettings):
     check_timeout_s: float = 7.0
 
     allowed_origin: str = ""
+    # Shared secret of the test harness (scripts/replay.py --source test). Empty: nobody can set a source.
+    test_harness_token: str = Field("", validation_alias=AliasChoices("SPOT_ON_TEST_TOKEN", "test_harness_token"))
     after_call_agent_id: str = ""
     after_call_firestore_project: str = ""
     analyst_agent_id: str = ""

@@ -1,0 +1,61 @@
+{
+  "id": "mistakes-04",
+  "title": "Mistakes: stock, cashback and delivery fee (English)",
+  "lang": "en",
+  "customer_id": "CUS-005",
+  "turns": [
+    {
+      "speaker": "customer",
+      "text": "Hi, Sana Khan here. I want to buy another Nova X 5G, in black with 128 GB."
+    },
+    {
+      "speaker": "rep",
+      "text": "Hello Sana! Yes, the black 128 GB Nova X 5G is in stock at Koramangala.",
+      "planted": {
+        "type": "STOCK",
+        "expected_result": "WRONG",
+        "fixed_by_turn": 3
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Great. Can you double check, please?"
+    },
+    {
+      "speaker": "rep",
+      "text": "I checked again. The black 128 GB is out of stock, but the black 256 GB is available at Koramangala."
+    },
+    {
+      "speaker": "customer",
+      "text": "Okay, I'll take the 256 GB. Do I get the SBI cashback on it?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, you get 3,000 rupees cashback on the Nova X 5G with an SBI card.",
+      "planted": {
+        "type": "OFFER",
+        "expected_result": "WRONG"
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "And delivery to 400001? What's the charge?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Delivery to 400001 is completely free.",
+      "planted": {
+        "type": "DELIVERY",
+        "expected_result": "WRONG"
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Alright, thanks. I'll decide by tonight."
+    },
+    {
+      "speaker": "rep",
+      "text": "Sure Sana, thank you for calling!"
+    }
+  ]
+}

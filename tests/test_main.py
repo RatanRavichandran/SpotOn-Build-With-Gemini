@@ -16,11 +16,11 @@ ORIGIN = "https://spot-on.example"
 
 
 class App:
-    def __init__(self):
+    def __init__(self, **settings_update):
         self.live = FakeLive()
         self.logger = RecordingLogger()
         self.summary = AfterCall(summary="ok", checked=0, fixed=0, open=[], drafts=[])
-        s = settings.model_copy(update={"allowed_origin": ORIGIN, "alert_s": 1})
+        s = settings.model_copy(update={"allowed_origin": ORIGIN, "alert_s": 1, **settings_update})
 
         async def after_call(call_id):
             return self.summary
@@ -77,6 +77,28 @@ def test_public_audio_cannot_set_a_curated_source(a):
         assert ws.receive_json()["state"] == "ended"
     assert a.logger.started[0][1]["mode"] == "replay"
     assert "source" not in a.logger.started[0][1]
+
+
+def _source_after_start(token_on_server, sent_token):
+    app = App(test_harness_token=token_on_server)
+    with app.client:
+        with app.client.websocket_connect("/ws/call/c1") as ws:
+            ws.send_json({**START, "source": "test", "source_token": sent_token})
+            assert ws.receive_json()["state"] == "live"
+            ws.send_json({"type": "end"})
+            assert ws.receive_json()["state"] == "ended"
+    return app.logger.started[0][1]
+
+
+def test_the_test_harness_can_set_the_test_source_with_the_shared_token():
+    start = _source_after_start("harness-secret-value", "harness-secret-value")
+    assert start["source"] == "test" and "source_token" not in start
+
+
+@pytest.mark.parametrize("server,sent", [("", ""), ("", "x"), ("harness-secret-value", "wrong"), ("harness-secret-value", "")])
+def test_a_wrong_or_missing_harness_token_never_sets_a_source(server, sent):
+    start = _source_after_start(server, sent)
+    assert "source" not in start and "source_token" not in start
 
 
 def test_call_end_message_ends_call_and_summary_reaches_manager(a):

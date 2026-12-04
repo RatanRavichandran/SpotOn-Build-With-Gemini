@@ -1,0 +1,71 @@
+{
+  "id": "mistakes-02",
+  "title": "Mistakes: laptop price, returns and warranty (English, talk-over)",
+  "lang": "en",
+  "customer_id": "CUS-002",
+  "turns": [
+    {
+      "speaker": "customer",
+      "text": "Hello, this is Arjun Rao. I'm interested in the Volt Book Pro 16."
+    },
+    {
+      "speaker": "rep",
+      "text": "Hello Arjun! The Volt Book Pro 16 is 99,999 rupees.",
+      "planted": {
+        "type": "PRICE",
+        "expected_result": "WRONG"
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Okay. If I buy it and don't like it, what's the return policy?"
+    },
+    {
+      "speaker": "rep",
+      "text": "You can return it within 30 days, no questions asked.",
+      "planted": {
+        "type": "RETURNS",
+        "expected_result": "WRONG",
+        "fixed_by_turn": 5
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Thirty days, really?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Sorry, I need to correct myself. Returns are within 7 days, and the box must be unopened."
+    },
+    {
+      "speaker": "customer",
+      "text": "I have the Volt Book 14 with the extended warranty, right?"
+    },
+    {
+      "speaker": "rep",
+      "text": "No, you did not take the extended warranty on your Volt Book 14.",
+      "planted": {
+        "type": "CUSTOMER_FACT",
+        "expected_result": "WRONG"
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Hmm, I thought I did. Let me check later."
+    },
+    {
+      "speaker": "rep",
+      "text": "Sure, thanks for calling Arjun."
+    }
+  ],
+  "talk_over": [
+    [
+      3,
+      4
+    ],
+    [
+      7,
+      8
+    ]
+  ]
+}

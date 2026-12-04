@@ -1,0 +1,48 @@
+{
+  "id": "clean-01",
+  "title": "Clean call: battery and warranty (English)",
+  "lang": "en",
+  "customer_id": "CUS-005",
+  "turns": [
+    {
+      "speaker": "customer",
+      "text": "Hi, this is Sana Khan. I bought a Nova X 5G from you in October, and I have a question about it."
+    },
+    {
+      "speaker": "rep",
+      "text": "Hello Sana! Of course, how can I help?"
+    },
+    {
+      "speaker": "customer",
+      "text": "How big is the battery, and how fast does it charge?"
+    },
+    {
+      "speaker": "rep",
+      "text": "The Nova X 5G has a 5000 milliamp-hour battery and supports 67 watt fast charging."
+    },
+    {
+      "speaker": "customer",
+      "text": "Good. Does it come with a warranty?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, it comes with a 12 month warranty."
+    },
+    {
+      "speaker": "customer",
+      "text": "And did I take the extended warranty when I bought it?"
+    },
+    {
+      "speaker": "rep",
+      "text": "No, there is no extended warranty on your Nova X 5G. The extended warranty has to be bought within 30 days of the purchase."
+    },
+    {
+      "speaker": "customer",
+      "text": "Okay, I understand. Thanks for checking."
+    },
+    {
+      "speaker": "rep",
+      "text": "You're welcome, Sana. Have a lovely day!"
+    }
+  ]
+}

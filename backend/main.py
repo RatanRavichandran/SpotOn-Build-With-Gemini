@@ -4,6 +4,7 @@ Real dependencies (genai client, Firestore, checker) are built lazily on the fir
 importing this module needs no credentials or network.
 """
 import asyncio
+import hmac
 import json
 import logging
 from collections.abc import Callable
@@ -233,7 +234,12 @@ def create_app(settings=default_settings,
             await ws.close(code=POLICY_VIOLATION)
             return
         # Public call audio cannot opt into the trusted test corpus by declaring its own source.
-        start.pop("source", None)
+        # Only the test harness, which knows the shared token, can mark its calls as `test`.
+        token = start.pop("source_token", None)
+        harness = bool(settings.test_harness_token) and isinstance(token, str) and hmac.compare_digest(
+            token.encode(), settings.test_harness_token.encode())
+        if not (harness and start.get("source") == "test"):
+            start.pop("source", None)
         deps = get_deps()
         # The public WS route identifies the manager channel. Persistent reads and writes use
         # a server-generated ID so reusing a public route cannot expose a prior call's record.

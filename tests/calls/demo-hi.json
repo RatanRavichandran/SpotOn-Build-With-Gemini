@@ -1,0 +1,77 @@
+{
+  "id": "demo-hi",
+  "title": "Demo call (Hinglish)",
+  "lang": "hi-en",
+  "customer_id": "CUS-001",
+  "turns": [
+    {
+      "speaker": "customer",
+      "text": "Hello, main Priya Nair bol rahi hoon. Mujhe Nova X 5G lena hai. Iska price kya hai?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Namaste Priya ji! Nova X 5G ka price 39,999 rupaye hai.",
+      "planted": {
+        "type": "PRICE",
+        "expected_result": "WRONG",
+        "fixed_by_turn": 3
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Arre, yeh to kaafi kam hai. Pakka itna hi hai?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Maaf kijiye, galti ho gayi. Nova X 5G ka price 42,999 rupaye hai."
+    },
+    {
+      "speaker": "customer",
+      "text": "Theek hai. Maine pichhle saal aapse Nova Lite liya tha. Kya maine uspe extended warranty li thi?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Ji haan, aapne apne Nova Lite par extended warranty li thi.",
+      "planted": {
+        "type": "CUSTOMER_FACT",
+        "expected_result": "WRONG"
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Achha. Aur no-cost EMI ka offer hai kya? Main apne SBI card se pay karungi."
+    },
+    {
+      "speaker": "rep",
+      "text": "Haan, no-cost EMI offer kisi bhi card par chalta hai.",
+      "planted": {
+        "type": "OFFER",
+        "expected_result": "WRONG"
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Koramangala store mein blue wala 256 GB stock mein hai kya?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Ji haan, blue 256 GB Koramangala store mein stock mein hai."
+    },
+    {
+      "speaker": "customer",
+      "text": "Agar phone pasand nahi aaya to kya main return kar sakti hoon?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Aap 7 din ke andar return kar sakti hain, bas box khula nahi hona chahiye."
+    },
+    {
+      "speaker": "customer",
+      "text": "Bahut accha, shukriya. Main shaam ko store aa jaungi."
+    },
+    {
+      "speaker": "rep",
+      "text": "Bahut accha, shaam ko milte hain. Call karne ke liye dhanyavaad!"
+    }
+  ]
+}

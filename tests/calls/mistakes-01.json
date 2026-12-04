@@ -1,0 +1,61 @@
+{
+  "id": "mistakes-01",
+  "title": "Mistakes: trade-in and delivery (English)",
+  "lang": "en",
+  "customer_id": "CUS-005",
+  "turns": [
+    {
+      "speaker": "customer",
+      "text": "Hi, Sana Khan here. I want an Orbit Pro and I'd like to trade in my Nova X 5G. It's in good condition."
+    },
+    {
+      "speaker": "rep",
+      "text": "Hello Sana! For your Nova X 5G in good condition I can give you 25,000 rupees.",
+      "planted": {
+        "type": "EXCHANGE",
+        "expected_result": "WRONG",
+        "fixed_by_turn": 3
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "That's generous. Is it exactly 25,000?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Sorry, let me correct that. The exchange value for a Nova X 5G in good condition is 18,000 rupees."
+    },
+    {
+      "speaker": "customer",
+      "text": "Okay. Can you deliver the Orbit Pro to 110001 tomorrow?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, we can deliver to 110001 tomorrow.",
+      "planted": {
+        "type": "DELIVERY",
+        "expected_result": "WRONG"
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Great. And I also want the Volt Buds. What warranty do they have?"
+    },
+    {
+      "speaker": "rep",
+      "text": "The Volt Buds come with a 12 month warranty.",
+      "planted": {
+        "type": "WARRANTY",
+        "expected_result": "WRONG"
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Alright, I'll come to the store to pay."
+    },
+    {
+      "speaker": "rep",
+      "text": "Perfect Sana, see you soon. Thanks for calling!"
+    }
+  ]
+}

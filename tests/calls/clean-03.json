@@ -1,0 +1,48 @@
+{
+  "id": "clean-03",
+  "title": "Clean call: earbuds (Hinglish)",
+  "lang": "hi-en",
+  "customer_id": "CUS-003",
+  "turns": [
+    {
+      "speaker": "customer",
+      "text": "Namaste, main Meera Iyer bol rahi hoon. Mujhe ek naya Volt Buds chahiye. Iska price kya hai?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Namaste Meera ji! Volt Buds ka price 3,999 rupaye hai."
+    },
+    {
+      "speaker": "customer",
+      "text": "Aur unki warranty kitni milti hai?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Volt Buds par 6 mahine ki warranty milti hai."
+    },
+    {
+      "speaker": "customer",
+      "text": "Agar pasand na aaye to wapas kar sakti hoon?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Ji haan, 7 din ke andar wapas kar sakti hain, bas box khula nahi hona chahiye."
+    },
+    {
+      "speaker": "customer",
+      "text": "Aur white colour stock mein hai kya?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Ji haan, white Volt Buds Koramangala store mein stock mein hain."
+    },
+    {
+      "speaker": "customer",
+      "text": "Theek hai, main kal aati hoon. Shukriya!"
+    },
+    {
+      "speaker": "rep",
+      "text": "Ji, intezaar rahega. Dhanyavaad!"
+    }
+  ]
+}

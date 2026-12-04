@@ -1,0 +1,64 @@
+{
+  "id": "allcorrect-01",
+  "title": "All correct: Orbit Pro, many facts (English)",
+  "lang": "en",
+  "customer_id": "CUS-003",
+  "turns": [
+    {
+      "speaker": "customer",
+      "text": "Hello, Meera Iyer here. I'd like to know everything about the Orbit Pro."
+    },
+    {
+      "speaker": "rep",
+      "text": "Hello Meera! The Orbit Pro is 64,999 rupees and it comes with a 12 month warranty."
+    },
+    {
+      "speaker": "customer",
+      "text": "I have an old Orbit Pro in fair condition. What would you give me for it?"
+    },
+    {
+      "speaker": "rep",
+      "text": "For an Orbit Pro in fair condition the exchange value is 21,000 rupees."
+    },
+    {
+      "speaker": "customer",
+      "text": "And any card offers?"
+    },
+    {
+      "speaker": "rep",
+      "text": "There is no-cost EMI on the Orbit Pro with ICICI Bank credit cards, and there's also a 2,000 rupee exchange bonus on any payment method."
+    },
+    {
+      "speaker": "customer",
+      "text": "Can it be delivered to 110001?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, delivery to 110001 in New Delhi takes 3 days and costs 199 rupees."
+    },
+    {
+      "speaker": "customer",
+      "text": "Is the graphite 256 GB available at Koramangala?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, the graphite 256 GB Orbit Pro is in stock at Koramangala."
+    },
+    {
+      "speaker": "customer",
+      "text": "I bought the extended warranty on my first Orbit Pro, right?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, you have the extended warranty on your Orbit Pro."
+    },
+    {
+      "speaker": "customer",
+      "text": "Thanks, and what is your return policy?"
+    },
+    {
+      "speaker": "rep",
+      "text": "You can return it within 7 days, as long as the box is unopened."
+    }
+  ]
+}

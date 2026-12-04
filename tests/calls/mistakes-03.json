@@ -1,0 +1,74 @@
+{
+  "id": "mistakes-03",
+  "title": "Mistakes: expired gift, EMI and price (Hinglish, talk-over)",
+  "lang": "hi-en",
+  "customer_id": "CUS-001",
+  "turns": [
+    {
+      "speaker": "customer",
+      "text": "Hello, main Priya Nair bol rahi hoon. Mujhe Volt Book Pro 16 ke baare mein jaanna hai."
+    },
+    {
+      "speaker": "rep",
+      "text": "Namaste Priya ji! Volt Book Pro 16 par abhi free Volt Sleeve 16 ka gift offer chal raha hai.",
+      "planted": {
+        "type": "OFFER",
+        "expected_result": "WRONG"
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Wah, bahut badhiya. Aur Orbit Pro par EMI ka koi offer hai?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Haan, Orbit Pro par no-cost EMI kisi bhi card par milti hai.",
+      "planted": {
+        "type": "OFFER",
+        "expected_result": "WRONG",
+        "also_accept": [
+          "PARTLY_RIGHT"
+        ]
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Achha. Nova Lite ka price kya hai? Wo bhi dekhna hai."
+    },
+    {
+      "speaker": "rep",
+      "text": "Nova Lite ka price 12,999 rupaye hai.",
+      "planted": {
+        "type": "PRICE",
+        "expected_result": "WRONG",
+        "fixed_by_turn": 7
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Hmm, mujhe lagta hai thoda zyada tha."
+    },
+    {
+      "speaker": "rep",
+      "text": "Maaf kijiye, Nova Lite ka sahi price 14,999 rupaye hai."
+    },
+    {
+      "speaker": "customer",
+      "text": "Theek hai, main shaam ko aati hoon."
+    },
+    {
+      "speaker": "rep",
+      "text": "Ji, aapka intezaar rahega. Dhanyavaad!"
+    }
+  ],
+  "talk_over": [
+    [
+      4,
+      5
+    ],
+    [
+      6,
+      7
+    ]
+  ]
+}

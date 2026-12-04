@@ -1,0 +1,56 @@
+{
+  "id": "allcorrect-02",
+  "title": "All correct: Nova Lite and Nova X (Hinglish)",
+  "lang": "hi-en",
+  "customer_id": "CUS-005",
+  "turns": [
+    {
+      "speaker": "customer",
+      "text": "Hello, main Sana Khan bol rahi hoon. Mujhe Nova Lite ka price jaanna hai."
+    },
+    {
+      "speaker": "rep",
+      "text": "Namaste Sana ji! Nova Lite ka price 14,999 rupaye hai."
+    },
+    {
+      "speaker": "customer",
+      "text": "Mera Nova X 5G exchange karun to kitna milega? Woh achhi condition mein hai."
+    },
+    {
+      "speaker": "rep",
+      "text": "Nova X 5G achhi condition mein ho to exchange value 18,000 rupaye hai."
+    },
+    {
+      "speaker": "customer",
+      "text": "Aur EMI ka koi offer hai?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Nova Lite par no-cost EMI nahi hai. Lekin exchange bonus 2,000 rupaye ka kisi bhi payment method par milta hai."
+    },
+    {
+      "speaker": "customer",
+      "text": "Bengaluru 560034 mein delivery kab tak hogi?"
+    },
+    {
+      "speaker": "rep",
+      "text": "560034 mein delivery 1 din mein ho jaati hai aur koi delivery fee nahi lagti."
+    },
+    {
+      "speaker": "customer",
+      "text": "Maine Nova X 5G ke saath extended warranty li thi kya?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Nahi, aapke Nova X 5G par extended warranty nahi hai."
+    },
+    {
+      "speaker": "customer",
+      "text": "Theek hai, shukriya."
+    },
+    {
+      "speaker": "rep",
+      "text": "Dhanyavaad Sana ji, aapka din shubh ho!"
+    }
+  ]
+}

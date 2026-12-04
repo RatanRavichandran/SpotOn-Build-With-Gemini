@@ -1,0 +1,54 @@
+{
+  "id": "clean-02",
+  "title": "Clean call: laptop offers and delivery (English, talk-over)",
+  "lang": "en",
+  "customer_id": "CUS-004",
+  "turns": [
+    {
+      "speaker": "customer",
+      "text": "Hi, I'm Rohan Das. I'm looking at the Volt Book 14. What is the price?"
+    },
+    {
+      "speaker": "rep",
+      "text": "The Volt Book 14 is 54,999 rupees."
+    },
+    {
+      "speaker": "customer",
+      "text": "Is there any card offer on it? I have a Kotak credit card."
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, with a Kotak Bank credit card you get no-cost EMI on the Volt Book 14, for 6 or 9 months."
+    },
+    {
+      "speaker": "customer",
+      "text": "Nice. Can you deliver to 400001?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, delivery to 400001 in Mumbai takes 2 days and the delivery fee is 99 rupees."
+    },
+    {
+      "speaker": "customer",
+      "text": "Okay. Is the silver 256 GB in stock at Koramangala?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, the silver 256 GB Volt Book 14 is in stock at Koramangala."
+    },
+    {
+      "speaker": "customer",
+      "text": "Perfect, I'll think about it and call back."
+    },
+    {
+      "speaker": "rep",
+      "text": "Sure Rohan, thank you for calling!"
+    }
+  ],
+  "talk_over": [
+    [
+      5,
+      6
+    ]
+  ]
+}

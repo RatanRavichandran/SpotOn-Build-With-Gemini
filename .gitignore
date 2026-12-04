@@ -7,3 +7,8 @@ data/docs/store-policy.pdf
 web/node_modules/
 web/dist/
 web/.env
+.tts_cache/
+runs/
+web/public/noise/babble.wav
+web/public/noise/pa.wav
+web/public/noise/music.wav

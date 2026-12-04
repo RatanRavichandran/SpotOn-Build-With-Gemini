@@ -3,6 +3,7 @@ import {
   micSource, NoTabAudioError, NotBrowserTabError, startReplay, tabSource, wavSource, type Capture, type Replay, type WavClip,
 } from "../audio/sources";
 import { el, fill, type View } from "../dom";
+import { loadNoise, noisyClip, noisyFrames, SNR_DB } from "../audio/noise";
 import type { RouteContext } from "../router";
 import { actionUrl, backendProblem, backendUrl, CallSocket } from "../ws";
 import { createAlertPanel } from "./alert-panel";
@@ -66,7 +67,8 @@ interface AskTurn {
 export function renderCall({ root, query }: RouteContext): View {
   const mode = (query.get("mode") ?? "replay") as Mode;
   const lang = (query.get("lang") ?? "en") as Lang;
-  const noise = (query.get("noise") ?? "off") as NoiseLevel;
+  const noiseParam = query.get("noise") ?? "off";
+  const noise: NoiseLevel = noiseParam === "busy" || noiseParam === "very_busy" ? noiseParam : "off";
   const scriptId = query.get("script");
   const customerId = query.get("customer") ?? "CUS-001";
 
@@ -141,7 +143,7 @@ export function renderCall({ root, query }: RouteContext): View {
 
   root.append(
     el("main", { class: "call" },
-      el("header", { class: "call-head" }, title, clock, liveDot, chip),
+      el("header", { class: "call-head" }, title, mode === "replay" && SNR_DB[noise] ? el("span", { class: "chip warn noise-chip" }, `Store-floor noise: ${noise === "busy" ? "busy" : "very busy"} (${SNR_DB[noise]} dB)`) : null, clock, liveDot, chip),
       banner,
       summaryStatus,
       hintBar,
@@ -654,7 +656,15 @@ export function renderCall({ root, query }: RouteContext): View {
     title.textContent = `Spot On · Call with ${customerName}`;
     if (!entry || !scriptId) throw new Error(`Unknown call script "${scriptId}"`);
     const base = `/calls/${scriptId}`;
-    const [rep, customer] = await Promise.all([wavSource(ctx, `${base}/rep.wav`), wavSource(ctx, `${base}/customer.wav`)]);
+    let [rep, customer] = await Promise.all([wavSource(ctx, `${base}/rep.wav`), wavSource(ctx, `${base}/customer.wav`)]);
+    const snr = SNR_DB[noise];
+    if (snr !== null && snr !== undefined) {
+      // Store-floor noise goes into both streams, so the backend hears what a noisy shop sounds like.
+      // The speakers play it once (on the rep's track): mixing it into both would double it.
+      const bed = await loadNoise(ctx);
+      customer = { buffer: customer.buffer, frames: noisyFrames(customer, bed, snr) };
+      rep = noisyClip(ctx, rep, bed, snr);
+    }
     await sock.opened();
     if (ctx.state !== "running") {
       // Opened by URL (no click on this page yet): browsers keep audio suspended until a gesture.

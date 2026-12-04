@@ -385,3 +385,65 @@ it.each([
     view.dispose?.();
   }
 });
+
+it("mixes the store-floor noise into both streams but plays it once", async () => {
+  const speech = Float32Array.from({ length: 6400 }, (_, i) => 0.3 * Math.sin(i / 5));
+  const clip = (): WavClip => ({
+    buffer: { sampleRate: 16000, getChannelData: () => speech } as unknown as AudioBuffer,
+    frames: [new Int16Array(640)],
+  });
+  const rep = clip();
+  const customer = clip();
+  vi.mocked(wavSource).mockResolvedValueOnce(rep).mockResolvedValueOnce(customer);
+  vi.mocked(startReplay).mockReturnValue({ stop: vi.fn(), setVolume: vi.fn(), done: new Promise<void>(() => {}) });
+  const bed = Float32Array.from({ length: 1000 }, (_, i) => Math.sin(i * 1.3));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+    url.endsWith("index.json") ? { ok: true, json: async () => [{ id: "demo" }] } : { ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+  class NoiseContext {
+    state = "running";
+    destination = {};
+    audioWorklet = { addModule: vi.fn() };
+    decodeAudioData = vi.fn(async () => ({ getChannelData: () => bed }));
+    createBuffer = vi.fn((_c: number, length: number, sampleRate: number) => ({ length, sampleRate, copyToChannel: vi.fn() }));
+    async resume() {}
+    async close() { this.state = "closed"; }
+  }
+  vi.stubGlobal("AudioContext", NoiseContext);
+  ws.opened.mockResolvedValue(undefined);
+  const root = document.createElement("div");
+  const view = renderCall({ root, params: {}, query: new URLSearchParams({ mode: "replay", script: "demo", noise: "busy" }) });
+  try {
+    await vi.waitFor(() => expect(startReplay).toHaveBeenCalledOnce());
+    const clips = vi.mocked(startReplay).mock.calls[0][1];
+    expect(clips[0].clip).not.toBe(rep); // the rep track is played with the noise in it
+    expect(clips[1].clip.buffer).toBe(customer.buffer); // the customer track is played clean
+    expect(clips[0].clip.frames).toHaveLength(10); // both streams carry the noise
+    expect(clips[1].clip.frames).toHaveLength(10);
+    expect(clips[1].clip.frames[0].some((v) => v !== 0)).toBe(true);
+    expect(ws.start).toHaveBeenCalledWith(expect.objectContaining({ noise: "busy" }));
+    expect(root.querySelector(".noise-chip")?.textContent).toContain("busy (20 dB)");
+  } finally {
+    view.dispose?.();
+  }
+});
+
+it("treats an unknown noise query value as off", async () => {
+  vi.mocked(wavSource).mockResolvedValue({} as WavClip);
+  vi.mocked(startReplay).mockReturnValue({ stop: vi.fn(), setVolume: vi.fn(), done: new Promise<void>(() => {}) });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [{ id: "demo" }] }));
+  vi.stubGlobal("AudioContext", class {
+    state = "running";
+    destination = {};
+    async resume() {}
+    async close() {}
+  });
+  ws.opened.mockResolvedValue(undefined);
+  const root = document.createElement("div");
+  const view = renderCall({ root, params: {}, query: new URLSearchParams({ mode: "replay", script: "demo", noise: "<b>x" }) });
+  try {
+    await vi.waitFor(() => expect(startReplay).toHaveBeenCalledOnce());
+    expect(ws.start).toHaveBeenCalledWith(expect.objectContaining({ noise: "off" }));
+  } finally {
+    view.dispose?.();
+  }
+});

@@ -6,6 +6,7 @@ import { renderAsk } from "./views/ask";
 import { renderLanding } from "./views/landing";
 import { renderManager } from "./views/manager";
 import { placeholder } from "./views/placeholder";
+import { renderResults } from "./views/results";
 
 startRouter(
   document.getElementById("app")!,
@@ -15,7 +16,7 @@ startRouter(
     { pattern: "/manager/:id", render: renderManager },
     { pattern: "/summary/:id", render: (c) => placeholder(c, "After-call summary", "Task 13") },
     { pattern: "/ask", render: renderAsk },
-    { pattern: "/results", render: (c) => placeholder(c, "Results", "Task 15") },
+    { pattern: "/results", render: renderResults },
   ],
   ({ root }) => {
     root.append(

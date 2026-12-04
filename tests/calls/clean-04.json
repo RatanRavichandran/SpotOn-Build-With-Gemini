@@ -1,0 +1,48 @@
+{
+  "id": "clean-04",
+  "title": "Clean call: upgrade with exchange (English)",
+  "lang": "en",
+  "customer_id": "CUS-002",
+  "turns": [
+    {
+      "speaker": "customer",
+      "text": "Hello, Arjun Rao here. I have a Volt Book 14 from you and I'm thinking of buying an Orbit Pro."
+    },
+    {
+      "speaker": "rep",
+      "text": "Hello Arjun! The Orbit Pro is 64,999 rupees."
+    },
+    {
+      "speaker": "customer",
+      "text": "Can I exchange my old Nova Lite? It's in good condition."
+    },
+    {
+      "speaker": "rep",
+      "text": "For a Nova Lite in good condition the exchange value is 5,000 rupees. The phone must be working and unlocked."
+    },
+    {
+      "speaker": "customer",
+      "text": "And is there a no-cost EMI? I have an HDFC credit card."
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, no-cost EMI on the Orbit Pro works on HDFC credit cards, for 3 or 6 months."
+    },
+    {
+      "speaker": "customer",
+      "text": "Do I still have the extended warranty on my Volt Book 14?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, you have the extended warranty on your Volt Book 14."
+    },
+    {
+      "speaker": "customer",
+      "text": "Great. I'll visit the store tomorrow."
+    },
+    {
+      "speaker": "rep",
+      "text": "Wonderful, we'll see you tomorrow. Thank you!"
+    }
+  ]
+}

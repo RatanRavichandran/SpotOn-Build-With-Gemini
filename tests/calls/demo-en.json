@@ -1,0 +1,77 @@
+{
+  "id": "demo-en",
+  "title": "Demo call (English)",
+  "lang": "en",
+  "customer_id": "CUS-001",
+  "turns": [
+    {
+      "speaker": "customer",
+      "text": "Hello, this is Priya Nair. I'm thinking of buying the Nova X 5G. How much is it?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Hello Priya! The Nova X 5G is 39,999 rupees.",
+      "planted": {
+        "type": "PRICE",
+        "expected_result": "WRONG",
+        "fixed_by_turn": 3
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Oh, that's lower than I expected. Is that right?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Sorry, I misspoke. The Nova X 5G is 42,999 rupees."
+    },
+    {
+      "speaker": "customer",
+      "text": "Okay. I bought a Nova Lite from you last year. Did I take the extended warranty on it?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, you bought the extended warranty on your Nova Lite.",
+      "planted": {
+        "type": "CUSTOMER_FACT",
+        "expected_result": "WRONG"
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Alright. And is there a no-cost EMI offer? I'll be paying with my SBI card."
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, the no-cost EMI offer works on any card.",
+      "planted": {
+        "type": "OFFER",
+        "expected_result": "WRONG"
+      }
+    },
+    {
+      "speaker": "customer",
+      "text": "Do you have the blue one with 256 GB in stock at Koramangala?"
+    },
+    {
+      "speaker": "rep",
+      "text": "Yes, the blue 256 GB is in stock at Koramangala."
+    },
+    {
+      "speaker": "customer",
+      "text": "And if I don't like the phone, can I return it?"
+    },
+    {
+      "speaker": "rep",
+      "text": "You can return it within 7 days, as long as the box is unopened."
+    },
+    {
+      "speaker": "customer",
+      "text": "Great, thank you. I'll come to the store this evening."
+    },
+    {
+      "speaker": "rep",
+      "text": "Wonderful, we'll see you this evening. Thank you for calling!"
+    }
+  ]
+}

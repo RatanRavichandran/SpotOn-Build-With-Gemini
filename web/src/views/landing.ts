@@ -25,6 +25,7 @@ export async function loadCalls(): Promise<CallInfo[]> {
 
 export function renderLanding({ root }: RouteContext): void {
   let replayLang: Lang = "en";
+  let replayNoise: NoiseLevel = "off";
   let calls: CallInfo[] = [];
 
   const list = el("ul", { class: "call-list" });
@@ -37,7 +38,7 @@ export function renderLanding({ root }: RouteContext): void {
               el("span", {}, c.title),
               el("a", {
                 class: "btn primary",
-                href: callUrl({ mode: "replay", script: c.id, customer: c.customer_id, lang: c.lang, noise: "off" }),
+                href: callUrl({ mode: "replay", script: c.id, customer: c.customer_id, lang: c.lang, noise: replayNoise }),
                 "data-link": true,
               }, "Play")))
         : [el("li", { class: "muted" }, "No scripted calls in this language yet.")]),
@@ -58,7 +59,18 @@ export function renderLanding({ root }: RouteContext): void {
   };
 
   const noise = el("div", { class: "seg", role: "group", "aria-label": "Store-floor noise" });
-  for (const n of NOISE) noise.append(el("button", { type: "button", class: n.value === "off" ? "on" : "", disabled: true }, n.label));
+  for (const n of NOISE) {
+    const b = el("button", { type: "button", class: n.value === "off" ? "on" : "", "aria-pressed": n.value === "off" ? "true" : "false" }, n.label);
+    b.addEventListener("click", () => {
+      replayNoise = n.value;
+      noise.querySelectorAll("button").forEach((x) => {
+        x.classList.toggle("on", x === b);
+        x.setAttribute("aria-pressed", String(x === b));
+      });
+      drawList();
+    });
+    noise.append(b);
+  }
 
   let talkLang: Lang = "en";
   const talkParams = (l: Lang) => ({
@@ -85,8 +97,8 @@ export function renderLanding({ root }: RouteContext): void {
           el("div", { class: "field" },
             el("span", { class: "label" }, "Store-floor noise"),
             noise,
-            el("span", { class: "muted small" }, "Coming soon (Task 15).")),
-          el("p", { class: "notice" }, "The demo call audio is a placeholder tone clip until Task 15 renders the real scripted calls.")),
+            el("span", { class: "muted small" }, "Mixes shop chatter, announcements and music into both sides of the call, so you can hear the notes still land.")),
+          el("p", { class: "muted small" }, "The calls are scripted and voiced with Gemini text-to-speech.")),
         el("section", { class: "card big" },
           el("h2", {}, "Talk as the rep"),
           el("p", { class: "muted" }, "Use your microphone and say the lines yourself. Ask mode works here too."),

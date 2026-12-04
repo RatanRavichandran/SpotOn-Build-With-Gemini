@@ -31,6 +31,7 @@ def build_deps(settings, hub: ManagerHub) -> CallDeps:
     from agents.checker.tools import make_tools
     from backend.decide import Decider
     from backend.live_session import make_genai_client
+    from backend.log import CallLogger, make_bq_insert
     from backend.spotter import Spotter
     from config.pack import load_pack
 
@@ -44,6 +45,7 @@ def build_deps(settings, hub: ManagerHub) -> CallDeps:
         checker=checker,
         decider_factory=lambda clock: Decider(pack, settings, clock),
         live_factory=lambda side: client.aio.live.connect,
+        logger=CallLogger(store, make_bq_insert(settings.project, settings.bq_dataset)),
         settings=settings, vocab=pack.vocab, hub=hub,
     )
 

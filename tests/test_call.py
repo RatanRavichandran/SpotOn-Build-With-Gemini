@@ -151,6 +151,7 @@ class FakeChecker:
 class RecordingLogger:
     def __init__(self):
         self.started, self.turns, self.checks, self.finished = [], [], [], []
+        self.stages, self.alerts = [], []
 
     def start_call(self, call_id, start_msg):
         self.started.append((call_id, start_msg))
@@ -158,8 +159,12 @@ class RecordingLogger:
     def log_turn(self, call_id, turn):
         self.turns.append((call_id, turn))
 
-    def log_check(self, call_id, check, action, latency_ms, note_color):
+    def log_check(self, call_id, check, action, latency_ms, note_color, stage_ms=None):
         self.checks.append((call_id, check.id, action, note_color))
+        self.stages.append(stage_ms)
+
+    def log_alert(self, call_id, note_id):
+        self.alerts.append((call_id, note_id))
 
     def finish_call(self, call_id, ended_by, duration_s):
         self.finished.append((call_id, ended_by, duration_s))
@@ -251,6 +256,7 @@ async def test_wrong_price_produces_red_note_event():
     stmt, ctx = h.checker.calls[0]
     assert ctx == CallContext(customer_id="CUS-001", product_in_focus="nova-x-5g", lang="en")
     assert h.logger.checks == [("call-1", "s-0001", "note", "red")]
+    assert set(h.logger.stages[0]) >= {"turn_closed", "spotted", "checked"}  # timings passed through
     assert [t.id for _, t in h.logger.turns] == ["rep-t-001"]
     # live config: silent transcriber, model from settings, vocab from pack
     side, model, config = h.live.connects[0]
@@ -280,6 +286,7 @@ async def test_alert_goes_to_manager_channel():
     alert = await asyncio.wait_for(q.get(), 1)
     assert alert["type"] == "alert" and alert["note"]["id"] == "s-0001"
     assert alert["unfixed_s"] == settings.alert_s
+    assert h.logger.alerts == [("call-1", "s-0001")]
 
     await h.session.on_control({"type": "mark_seen", "note_id": "s-0001"})
     seen = await asyncio.wait_for(q.get(), 1)

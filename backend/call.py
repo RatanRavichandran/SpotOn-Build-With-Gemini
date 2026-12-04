@@ -28,25 +28,30 @@ MAX_CHECKS = 4
 CLOSE_TIMEOUT_S = 2.0
 
 
-class CallLogger(Protocol):
+class CallLoggerProtocol(Protocol):
     def start_call(self, call_id: str, start_msg: dict) -> None: ...
 
     def log_turn(self, call_id: str, turn: Turn) -> None: ...
 
     def log_check(self, call_id: str, check: CheckResult, action: str,
-                  latency_ms: int | None, note_color: str | None) -> None: ...
+                  latency_ms: int | None, note_color: str | None,
+                  stage_ms: dict | None = None) -> None: ...
+
+    def log_alert(self, call_id: str, note_id: str) -> None: ...
 
     def finish_call(self, call_id: str, ended_by: str, duration_s: float) -> Any: ...
 
 
 class NullLogger:
-    """Stand-in until Task 8's CallLogger."""
+    """Does nothing; the default when no real logger is wired in."""
 
     def start_call(self, call_id, start_msg): pass
 
     def log_turn(self, call_id, turn): pass
 
-    def log_check(self, call_id, check, action, latency_ms, note_color): pass
+    def log_check(self, call_id, check, action, latency_ms, note_color, stage_ms=None): pass
+
+    def log_alert(self, call_id, note_id): pass
 
     def finish_call(self, call_id, ended_by, duration_s): pass
 
@@ -91,7 +96,7 @@ class CallDeps:
     checker: Any  # async check(stmt, CallContext) -> CheckResult; shared across calls
     decider_factory: Callable[[Callable[[], float]], Any]  # clock -> Decider
     live_factory: Callable[[str], Callable]  # side -> connect(model=, config=) async CM
-    logger: CallLogger = field(default_factory=NullLogger)
+    logger: CallLoggerProtocol = field(default_factory=NullLogger)
     after_call: Callable[[str], Awaitable[AfterCall | None]] | None = None  # Task 13 hook
     settings: Any = field(default_factory=lambda: default_settings)
     vocab: list[str] = field(default_factory=list)
@@ -294,6 +299,8 @@ class CallSession:
         while True:
             try:
                 for ev in self._decider.tick():
+                    if ev["type"] == "alert":
+                        self._safe_log("log_alert", self.call_id, ev["note"]["id"])
                     self._emit(ev)
             except Exception:
                 log.exception("decider tick failed in call %s", self.call_id)
@@ -351,7 +358,7 @@ class CallSession:
         self._logged_rows = len(self._decider.log_rows)
         for row in rows:
             self._safe_log("log_check", self.call_id, result, row["action"],
-                           row["latency_ms"], row["note_color"])
+                           row["latency_ms"], row["note_color"], stage_ms=dict(timings))
         for ev in events:
             if ev["type"] == "note":
                 timings["pushed"] = self.clock()

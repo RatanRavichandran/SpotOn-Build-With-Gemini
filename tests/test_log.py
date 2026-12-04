@@ -241,6 +241,18 @@ def test_log_check_without_start_call_has_null_text():
     assert bq.rows["statements"][0]["text"] is None
 
 
+@pytest.mark.parametrize("mode", ["talk", "live"])
+@pytest.mark.parametrize("source_fields", [{}, {"source": "replay"}])
+def test_private_browser_mode_sets_source_without_exposing_text(mode, source_fields):
+    lg, _, bq = make()
+    lg.start_call("c1", {"mode": mode, **source_fields})
+    lg.log_check("c1", check(), "note", 1, "red")
+    lg.flush()
+    row = bq.rows["statements"][0]
+    assert row["source"] == mode
+    assert row["text"] is None
+
+
 def test_source_is_normalised():
     lg, _, bq = make()
     lg.start_call("c1", start(" Replay "))

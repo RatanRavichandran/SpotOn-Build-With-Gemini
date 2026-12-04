@@ -1,12 +1,12 @@
 import { liveCaptureSupport, micErrorMessage, micSupport, tabAudioMissingMessage, tabErrorMessage } from "../audio/capture";
 import {
-  micSource, NoTabAudioError, startReplay, tabSource, wavSource, type Capture, type Replay, type WavClip,
+  micSource, NoTabAudioError, NotBrowserTabError, startReplay, tabSource, wavSource, type Capture, type Replay, type WavClip,
 } from "../audio/sources";
 import { el, fill, type View } from "../dom";
 import type { RouteContext } from "../router";
 import { backendProblem, backendUrl, CallSocket } from "../ws";
 import { createAlertPanel } from "./alert-panel";
-import { advance, currentView, initTalk, parseScript, type TalkEffect, type TalkEvent, type TalkState } from "./talk-steps";
+import { advance, currentView, initTalk, parseScript, type TalkEffect, type TalkEvent, type TalkScript, type TalkState } from "./talk-steps";
 import { pickNoteTurn } from "./turns";
 import type { CallInfo, Lang, Mode, Note, NoiseLevel, ServerEvent, Side } from "../types";
 import { loadCalls } from "./landing";
@@ -31,7 +31,7 @@ export function noteTitle(n: Note): string {
 }
 
 const PRIVACY =
-  "Your speech is transcribed live; the transcript is kept for this demo's post-call summary and is not used elsewhere. Audio is not recorded.";
+  "Spot On transcribes your speech for live checks and keeps the transcript for the post-call summary. Spot On does not store audio or include your statement text in analytics.";
 const HEADPHONES =
   "Use headphones: the customer's voice plays on your speakers, and a microphone can pick it up and confuse the checks.";
 
@@ -72,12 +72,14 @@ export function renderCall({ root, query }: RouteContext): View {
   const interactive = mode !== "replay"; // talk and live need the mic (and the tab) first
   const talkScriptId = scriptId ?? (lang === "hi-en" ? "talk-hi" : "talk-en");
 
-  // Created synchronously, inside the click that navigated here, so the browser lets it play.
-  const ctx = new AudioContext();
+  // Replay starts on navigation. Interactive calls create their context on each start attempt.
+  let ctx: AudioContext;
+  if (!interactive) ctx = new AudioContext();
   let replay: Replay | undefined;
   let socket: CallSocket | undefined;
   let timer = 0;
   let ended = false;
+  let ending = false;
   let customerName = customerId;
   const captures: Capture[] = []; // microphone / tab capture, all released on every exit path
   let streaming = false; // mic and tab frames are only sent between the start message and the end
@@ -96,7 +98,7 @@ export function renderCall({ root, query }: RouteContext): View {
   notesCol.append(empty);
   const banner = el("div", { class: "banner hidden", role: "alert" });
   const holdBtn = el("button", { type: "button", class: "btn", disabled: true, title: "Ask mode arrives in Task 12" }, "Hold to ask");
-  const endBtn = el("button", { type: "button", class: "btn danger", disabled: interactive }, "End call");
+  const endBtn = el("button", { type: "button", class: "btn danger", disabled: true }, "End call");
   const skipBtn = el("button", { type: "button", class: "btn", disabled: true, title: "Move on to the next customer line" }, "Skip");
   const scriptPanel = el("section", { class: `script-panel${mode === "talk" ? "" : " hidden"}`, "aria-live": "polite" });
   const hintBar = el("p", { class: `notice small${interactive ? "" : " hidden"}` }, HEADPHONES, " ", PRIVACY);
@@ -105,7 +107,7 @@ export function renderCall({ root, query }: RouteContext): View {
   const managerLink = el("a", { class: "btn", href: `/manager/${callId}`, target: "_blank", rel: "noopener" }, "Open manager view");
   const alertPanel = createAlertPanel({
     variant: "slide",
-    audio: ctx,
+    get audio() { return ctx; },
     onMarkSeen: (id) => socket?.send({ type: "mark_seen", note_id: id }) ?? false,
   });
   const startOverlay = el("div", { class: "overlay hidden" },
@@ -274,7 +276,7 @@ export function renderCall({ root, query }: RouteContext): View {
       " ",
       el("a", { class: "btn", href: "/", "data-link": true }, "Back to the start"),
     );
-    if (ctx.state !== "closed") void ctx.close();
+    closeAudioContext();
   };
 
   const onStatus = (ev: Extract<ServerEvent, { type: "status" }>) => {
@@ -282,6 +284,7 @@ export function renderCall({ root, query }: RouteContext): View {
       showEnded(END_MESSAGES[ev.reason ?? ""] ?? `The call ended (${ev.reason ?? "unknown reason"}).`, ev.reason);
       return;
     }
+    if (ending || ended) return;
     if (ev.state === "reconnecting") {
       if (ev.reason) reconnecting.add(ev.reason);
     } else if (ev.reason) {
@@ -334,7 +337,7 @@ export function renderCall({ root, query }: RouteContext): View {
         // The customer clip is both played on the speakers and streamed as channel 1.
         const id = ++clipId;
         const sock = socket;
-        const r = startReplay(ctx, [{ channel: 1, clip }], (ch, pcm) => sock.sendAudio(ch, pcm));
+        const r = startReplay(ctx, [{ channel: 1, clip }], (ch, pcm) => streaming && sock.sendAudio(ch, pcm));
         clipPlay = r;
         void r.done.then(() => {
           if (id === clipId && !ended) dispatch({ type: "clip_ended" });
@@ -344,7 +347,7 @@ export function renderCall({ root, query }: RouteContext): View {
   };
 
   function dispatch(event: TalkEvent): void {
-    if (!talk || ended) return;
+    if (!talk || !streaming || ended) return;
     const r = advance(talk, event);
     talk = r.state;
     runEffects(r.effects);
@@ -359,6 +362,10 @@ export function renderCall({ root, query }: RouteContext): View {
     clipPlay?.stop();
     clipPlay = undefined;
     for (const c of captures.splice(0)) c.stop();
+  }
+
+  function closeAudioContext(): void {
+    if (ctx && ctx.state !== "closed") void ctx.close();
   }
 
   // ---- connect ----
@@ -378,9 +385,10 @@ export function renderCall({ root, query }: RouteContext): View {
     }
     socket = sock;
     for (const type of ["transcript", "turn_closed", "note", "note_update", "alert", "status", "summary"] as const) {
-      sock.on(type, onEvent);
+      sock.on(type, (event) => { if (socket === sock) onEvent(event); });
     }
     sock.on("close", (ev) => {
+      if (socket !== sock) return;
       // Browsers report a rejected handshake (wrong ALLOWED_ORIGIN, server down) as 1006, not 1008.
       const msg = ev.code === 1008 || !wentLive
         ? "Could not connect to the Spot On server. Check that VITE_BACKEND_URL is right and that the backend's ALLOWED_ORIGIN is this site's origin."
@@ -391,9 +399,13 @@ export function renderCall({ root, query }: RouteContext): View {
   };
 
   function endCall(): void {
+    if (ending || ended) return;
+    ending = true;
     socket?.send({ type: "end" });
+    window.clearInterval(timer);
     replay?.stop(); // the server answers with status "ended"
     releaseAudio();
+    closeAudioContext();
     endBtn.disabled = true;
     skipBtn.disabled = true;
   }
@@ -415,10 +427,12 @@ export function renderCall({ root, query }: RouteContext): View {
       startOverlay.classList.add("hidden");
       await ctx.resume();
     }
+    if (ended) return;
     sock.start({ type: "start", mode: "replay", script_id: scriptId, customer_id: customerId, lang, noise });
+    endBtn.disabled = false;
     replay = startReplay(ctx, [{ channel: 0, clip: rep }, { channel: 1, clip: customer }], (ch, pcm) => sock.sendAudio(ch, pcm));
     await replay.done;
-    if (!ended) {
+    if (!ending && !ended) {
       banner.className = "banner info";
       banner.replaceChildren("The recording has finished playing. Notes still being checked may arrive; press End call when you are done.");
     }
@@ -445,8 +459,13 @@ export function renderCall({ root, query }: RouteContext): View {
       go.textContent = "Starting…";
       msg.className = "setup-msg";
       msg.textContent = "";
-      onGo().catch((e: unknown) => {
+      const attempt = async () => {
+        ctx = new AudioContext();
+        await onGo();
+      };
+      attempt().catch((e: unknown) => {
         releaseAudio(); // a granted mic or share must not stay open if the call never starts
+        closeAudioContext();
         if (ended) return;
         go.disabled = false;
         go.textContent = "Try again";
@@ -456,20 +475,19 @@ export function renderCall({ root, query }: RouteContext): View {
     });
   };
 
-  const beginCall = async (sock: CallSocket, startAudio: () => void) => {
-    await sock.opened();
+  const beginCall = (sock: CallSocket, script?: TalkScript) => {
     if (ended) return;
     sock.start({
-      type: "start", mode, script_id: mode === "talk" ? talkScriptId : null, customer_id: customerId, lang, noise,
+      type: "start", mode, script_id: script ? talkScriptId : null,
+      customer_id: script?.customer_id ?? customerId, lang: script?.lang ?? lang, noise,
     });
     setupOverlay.classList.add("hidden");
     endBtn.disabled = false;
     streaming = true;
-    startAudio();
   };
 
   const onTabEnded = () => {
-    if (ended) return;
+    if (ending || ended) return;
     banner.className = "banner info";
     banner.replaceChildren(
       "Tab sharing stopped, so the customer's audio has ended. Your microphone is still being checked; press End call when you are done.");
@@ -486,6 +504,7 @@ export function renderCall({ root, query }: RouteContext): View {
     } catch (e) {
       throw new UserFacingError(`Could not load the call script: ${e instanceof Error ? e.message : String(e)}`);
     }
+    if (ended) return;
     let mic: Capture;
     try {
       mic = await micSource(ctx, (pcm) => streaming && socket?.sendAudio(0, pcm));
@@ -501,33 +520,65 @@ export function renderCall({ root, query }: RouteContext): View {
     if (!sock) return;
     talk = initTalk(script.steps);
     renderScript();
-    await beginCall(sock, () => {
+    await sock.opened();
+    if (!ended) {
+      beginCall(sock, script);
       skipBtn.disabled = false;
       dispatch({ type: "start" });
-    });
+    }
   };
 
   const liveGo = async () => {
-    await ctx.resume();
-    let mic: Capture;
-    try {
-      mic = await micSource(ctx, (pcm) => streaming && socket?.sendAudio(0, pcm));
-    } catch (e) {
-      throw new UserFacingError(micErrorMessage(e));
-    }
-    if (ended) return void mic.stop();
-    captures.push(mic);
+    const stopped = new UserFacingError("Tab sharing stopped before the call started. Press Try again and share the tab with audio.");
+    let sharingStopped = false;
+    let signalShareStopped: () => void = () => {};
+    const shareStopped = new Promise<void>((resolve) => { signalShareStopped = resolve; });
     let tab: Capture;
     try {
-      tab = await tabSource(ctx, (pcm) => streaming && socket?.sendAudio(1, pcm), onTabEnded);
+      // Request the share before any await so the picker receives the start click's activation.
+      tab = await tabSource(ctx, (pcm) => streaming && socket?.sendAudio(1, pcm), () => {
+        if (streaming) onTabEnded();
+        else {
+          sharingStopped = true;
+          signalShareStopped();
+        }
+      });
     } catch (e) {
+      if (sharingStopped) throw stopped;
+      if (e instanceof NotBrowserTabError) throw new UserFacingError(e.message);
       throw new UserFacingError(e instanceof NoTabAudioError ? tabAudioMissingMessage() : tabErrorMessage(e));
     }
     if (ended) return void tab.stop();
     captures.push(tab);
+    if (sharingStopped) throw stopped;
+    await Promise.race([ctx.resume(), shareStopped]);
+    if (ended) return;
+    if (sharingStopped) throw stopped;
+    let mic: Capture | void;
+    try {
+      const openingMic = micSource(ctx, (pcm) => streaming && socket?.sendAudio(0, pcm)).then((capture) => {
+        if (ended || sharingStopped) return void capture.stop();
+        return capture;
+      });
+      mic = await Promise.race([openingMic, shareStopped]);
+    } catch (e) {
+      if (sharingStopped) throw stopped;
+      throw new UserFacingError(micErrorMessage(e));
+    }
+    if (ended) return void mic?.stop();
+    if (!mic) throw stopped;
+    captures.push(mic);
+    if (sharingStopped) throw stopped;
     const sock = connect();
     if (!sock) return;
-    await beginCall(sock, () => {});
+    await Promise.race([sock.opened(), shareStopped]);
+    if (ended) return;
+    if (sharingStopped) {
+      socket = undefined;
+      sock.close();
+      throw stopped;
+    }
+    beginCall(sock);
   };
 
   if (mode === "replay") {
@@ -551,7 +602,7 @@ export function renderCall({ root, query }: RouteContext): View {
       replay?.stop();
       releaseAudio();
       socket?.close();
-      if (ctx.state !== "closed") void ctx.close();
+      closeAudioContext();
     },
   };
 }

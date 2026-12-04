@@ -89,7 +89,11 @@ class CallLogger:
     def start_call(self, call_id: str, start_msg: dict) -> None:
         c = self._get(call_id)
         src = start_msg.get("source")
-        c.source = src.strip().lower() if isinstance(src, str) else None
+        mode = start_msg.get("mode")
+        if mode in ("talk", "live"):
+            c.source = mode
+        else:
+            c.source = src.strip().lower() if isinstance(src, str) else None
         c.lang = start_msg.get("lang")
         c.noise = start_msg.get("noise")
         self._write_doc(c, "live")

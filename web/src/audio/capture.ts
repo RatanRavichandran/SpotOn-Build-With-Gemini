@@ -18,15 +18,15 @@ export function micSupport(nav: NavLike): Support {
   return { ok: true };
 }
 
-/** Live (tab audio) mode needs desktop Chromium: Chrome or Edge. Firefox and Safari cannot share tab audio. */
+/** Live mode supports browser-tab audio capture in desktop Chrome. */
 export function liveCaptureSupport(userAgent: string, nav: NavLike): Support {
-  const chromium = /\b(Chrome|Chromium|Edg)\//.test(userAgent) && !/Firefox\//.test(userAgent);
+  const chrome = /\bChrome\//.test(userAgent) && !/\b(Chromium|Edg|OPR)\//.test(userAgent);
   const mobile = /Mobile|Android|iPhone|iPad|CriOS/.test(userAgent);
-  if (!chromium || mobile) {
+  if (!chrome || mobile) {
     return {
       ok: false,
       message:
-        "Live call mode captures a browser tab's audio, which only works in desktop Chrome (or Edge). Open this page in desktop Chrome, or use Replay or Talk as the rep here.",
+        "Live call mode supports tab audio in desktop Chrome. Open this page in desktop Chrome, or use Replay or Talk as the rep here.",
     };
   }
   if (typeof nav.mediaDevices?.getDisplayMedia !== "function") {

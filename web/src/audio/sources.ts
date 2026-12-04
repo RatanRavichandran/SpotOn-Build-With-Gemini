@@ -125,6 +125,13 @@ export class NoTabAudioError extends Error {
   }
 }
 
+export class NotBrowserTabError extends Error {
+  constructor() {
+    super("Choose the Chrome tab that plays the call, tick 'Share tab audio', then press Try again.");
+    this.name = "NotBrowserTabError";
+  }
+}
+
 /**
  * Audio of a browser tab (Chrome): getDisplayMedia needs video:true to show the picker, but only
  * the audio track is kept; the video track is stopped at once. `onEnded` fires if the user stops
@@ -136,17 +143,37 @@ export async function tabSource(
   onEnded: () => void,
 ): Promise<Capture> {
   const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
-  for (const v of stream.getVideoTracks()) {
+  const video = stream.getVideoTracks();
+  const audio = stream.getAudioTracks();
+  const isBrowserTab = video[0]?.getSettings().displaySurface === "browser";
+  if (!isBrowserTab || audio.length === 0) {
+    stream.getTracks().forEach((track) => track.stop());
+    if (!isBrowserTab) throw new NotBrowserTabError();
+    throw new NoTabAudioError();
+  }
+  for (const v of video) {
     v.stop();
     stream.removeTrack(v);
   }
-  const audio = stream.getAudioTracks();
-  if (audio.length === 0) throw new NoTabAudioError();
-  audio[0].addEventListener("ended", onEnded, { once: true });
-  const cap = await streamSource(ctx, stream, onFrame);
+  const track = audio[0];
+  let endReported = false;
+  const reportEnded = () => {
+    if (endReported) return;
+    endReported = true;
+    onEnded();
+  };
+  track.addEventListener("ended", reportEnded, { once: true });
+  let cap: Capture;
+  try {
+    cap = await streamSource(ctx, stream, onFrame);
+  } catch (error) {
+    track.removeEventListener("ended", reportEnded);
+    throw error;
+  }
+  if (track.readyState === "ended") reportEnded();
   return {
     stop() {
-      audio[0].removeEventListener("ended", onEnded);
+      track.removeEventListener("ended", reportEnded);
       cap.stop();
     },
   };

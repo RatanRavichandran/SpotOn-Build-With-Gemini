@@ -9,12 +9,11 @@ const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KH
 const withDisplay = { mediaDevices: { getUserMedia() {}, getDisplayMedia() {} } };
 
 describe("liveCaptureSupport", () => {
-  it("allows desktop Chrome and Edge that expose getDisplayMedia", () => {
+  it("allows desktop Chrome when it exposes getDisplayMedia", () => {
     expect(liveCaptureSupport(CHROME, withDisplay)).toEqual({ ok: true });
-    expect(liveCaptureSupport(EDGE, withDisplay)).toEqual({ ok: true });
   });
-  it("rejects Firefox, Safari and mobile Chrome with a notice naming Chrome", () => {
-    for (const ua of [FIREFOX, SAFARI, ANDROID]) {
+  it("rejects Edge, Firefox, Safari and mobile Chrome with a notice naming Chrome", () => {
+    for (const ua of [EDGE, FIREFOX, SAFARI, ANDROID]) {
       const r = liveCaptureSupport(ua, withDisplay);
       expect(r.ok).toBe(false);
       expect(r.ok === false && r.message).toMatch(/Chrome/);

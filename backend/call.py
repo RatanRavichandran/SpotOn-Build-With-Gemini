@@ -91,6 +91,15 @@ class ManagerHub:
     def session(self, call_id: str) -> "CallSession | None":
         return self._sessions.get(call_id)
 
+    async def manager_control(self, call_id: str, msg: dict) -> None:
+        """A manager socket may do exactly one thing: mark a note seen. Anything else is ignored."""
+        note_id = msg.get("note_id")
+        if msg.get("type") != "mark_seen" or not isinstance(note_id, str):
+            return
+        session = self._sessions.get(call_id)
+        if session is not None:
+            await session.on_control({"type": "mark_seen", "note_id": note_id})
+
 
 @dataclass
 class CallDeps:

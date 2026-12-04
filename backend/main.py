@@ -163,15 +163,15 @@ def create_app(settings=default_settings,
         writer_task = asyncio.create_task(writer())
         try:
             while True:  # this task reads; ends with WebSocketDisconnect
+                frame = await ws.receive()
+                if frame["type"] == "websocket.disconnect":
+                    break
                 try:
-                    msg = json.loads(await ws.receive_text())
+                    msg = json.loads(frame.get("text") or "")
                 except ValueError:
-                    continue
-                if isinstance(msg, dict) and msg.get("type") == "mark_seen":
-                    session = hub.session(call_id)
-                    if session is not None:
-                        await session.on_control({"type": "mark_seen",
-                                                  "note_id": msg.get("note_id")})
+                    continue  # binary or malformed frames are ignored
+                if isinstance(msg, dict):
+                    await hub.manager_control(call_id, msg)
         except WebSocketDisconnect:
             pass
         finally:  # nothing awaited here: the handler may already be cancelled

@@ -3,6 +3,7 @@ import { el } from "./dom";
 import { startRouter } from "./router";
 import { renderCall } from "./views/call";
 import { renderLanding } from "./views/landing";
+import { renderManager } from "./views/manager";
 import { placeholder } from "./views/placeholder";
 
 startRouter(
@@ -10,7 +11,7 @@ startRouter(
   [
     { pattern: "/", render: renderLanding },
     { pattern: "/call", render: renderCall },
-    { pattern: "/manager/:id", render: (c) => placeholder(c, "Manager view", "Task 10") },
+    { pattern: "/manager/:id", render: renderManager },
     { pattern: "/summary/:id", render: (c) => placeholder(c, "After-call summary", "Task 13") },
     { pattern: "/ask", render: (c) => placeholder(c, "Ask about all calls", "Task 14") },
     { pattern: "/results", render: (c) => placeholder(c, "Results", "Task 15") },

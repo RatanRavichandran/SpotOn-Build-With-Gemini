@@ -18,9 +18,17 @@ export function backendProblem(url: string, pageProtocol: string): string | null
   return null;
 }
 
+function backendBase(): string {
+  return (import.meta.env.VITE_BACKEND_URL ?? "").replace(/\/+$/, "");
+}
+
 export function backendUrl(callId: string): string {
-  const base = (import.meta.env.VITE_BACKEND_URL ?? "").replace(/\/+$/, "");
-  return `${base}/ws/call/${callId}`;
+  return `${backendBase()}/ws/call/${callId}`;
+}
+
+/** The manager socket: receives only alert, note_update and summary; may send only mark_seen. */
+export function managerUrl(callId: string): string {
+  return `${backendBase()}/ws/manager/${encodeURIComponent(callId)}`;
 }
 
 const OPEN = 1; // WebSocket.OPEN

@@ -610,3 +610,28 @@ async def test_seen_update_is_not_a_fixed_id():
     _decide(h, 2, "CORRECT")  # a seen note is no longer open, so nothing is fixed
     assert h.logger.checks[-1][2] == "quiet"
     assert h.logger.fixed_ids[-1] is None
+
+
+async def test_mark_seen_from_manager():
+    hub = ManagerHub()
+    q = hub.subscribe("call-1")
+    h = Harness(hub=hub)
+    hub.register("call-1", h.session)
+    await h.start()
+    h.live.say("rep", "Nova X 5G is 39,999")
+    await until(lambda: h.events("note"))
+
+    # a manager socket can do nothing but mark_seen: end, junk and unknown ids are ignored
+    await hub.manager_control("call-1", {"type": "end"})
+    await hub.manager_control("call-1", {"type": "mark_seen", "note_id": "nope"})
+    await hub.manager_control("call-1", {"type": "mark_seen", "note_id": ["s-0001"]})
+    await hub.manager_control("call-1", {"type": "mark_seen"})
+    await hub.manager_control("no-such-call", {"type": "mark_seen", "note_id": "s-0001"})
+    assert not h.session.ended and h.events("note_update") == [] and q.empty()
+
+    await hub.manager_control("call-1", {"type": "mark_seen", "note_id": "s-0001"})
+    seen = {"type": "note_update", "note_id": "s-0001", "status": "seen"}
+    await until(lambda: h.events("note_update"))
+    assert h.events("note_update") == [seen]  # the rep socket
+    assert await asyncio.wait_for(q.get(), 1) == seen  # the manager socket
+    await h.stop()

@@ -20,7 +20,7 @@ class App:
         self.live = FakeLive()
         self.logger = RecordingLogger()
         self.summary = AfterCall(summary="ok", checked=0, fixed=0, open=[], drafts=[])
-        s = settings.model_copy(update={"allowed_origin": ORIGIN})
+        s = settings.model_copy(update={"allowed_origin": ORIGIN, "alert_s": 1})
 
         async def after_call(call_id):
             return self.summary
@@ -114,3 +114,28 @@ def test_shutdown_flushes_logger():
             ws.send_text('{"type": "end"}')
             app.wait_finished()
     assert flushed == [5.0]
+
+
+def test_mark_seen_on_manager_socket_reaches_rep_and_manager(a):
+    with a.client.websocket_connect("/ws/manager/c3", headers={"origin": ORIGIN}) as mgr:
+        with a.client.websocket_connect("/ws/call/c3", headers={"origin": ORIGIN}) as ws:
+            ws.send_json(START)
+            assert ws.receive_json()["state"] == "live"
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline and not (
+                    a.live.sessions["rep"] and a.live.sessions["customer"]):
+                time.sleep(0.01)
+            a.live.say("rep", "Nova X 5G is 39,999")
+            kinds = []
+            while "alert" not in kinds:  # alert_s is 1 s in this app
+                ev = ws.receive_json()
+                kinds.append(ev["type"])
+            assert mgr.receive_json()["type"] == "alert"
+            mgr.send_bytes(b"\x00junk")  # ignored, does not break the socket
+            mgr.send_text("not json")
+            mgr.send_json({"type": "end"})  # a manager cannot end the call
+            mgr.send_json({"type": "mark_seen", "note_id": "unknown"})
+            mgr.send_json({"type": "mark_seen", "note_id": "s-0001"})
+            seen = {"type": "note_update", "note_id": "s-0001", "status": "seen"}
+            assert ws.receive_json() == seen  # the end and unknown id did nothing before this
+            assert mgr.receive_json() == seen

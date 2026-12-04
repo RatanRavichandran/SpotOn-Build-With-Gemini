@@ -2,6 +2,7 @@ import { startReplay, wavSource, type Replay } from "../audio/sources";
 import { el, fill, type View } from "../dom";
 import type { RouteContext } from "../router";
 import { backendProblem, backendUrl, CallSocket } from "../ws";
+import { createAlertPanel } from "./alert-panel";
 import { pickNoteTurn } from "./turns";
 import type { CallInfo, Lang, Mode, Note, NoiseLevel, ServerEvent, Side } from "../types";
 import { loadCalls } from "./landing";
@@ -59,6 +60,7 @@ export function renderCall({ root, query }: RouteContext): View {
   let timer = 0;
   let ended = false;
   let customerName = customerId;
+  const callId = crypto.randomUUID();
 
   const title = el("span", { class: "title" }, "Spot On · Call with …");
   const clock = el("span", { class: "clock" }, "00:00");
@@ -71,6 +73,12 @@ export function renderCall({ root, query }: RouteContext): View {
   const banner = el("div", { class: "banner hidden", role: "alert" });
   const holdBtn = el("button", { type: "button", class: "btn", disabled: true, title: "Ask mode arrives in Task 12" }, "Hold to ask");
   const endBtn = el("button", { type: "button", class: "btn danger" }, "End call");
+  const managerLink = el("a", { class: "btn", href: `/manager/${callId}`, target: "_blank", rel: "noopener" }, "Open manager view");
+  const alertPanel = createAlertPanel({
+    variant: "slide",
+    audio: ctx,
+    onMarkSeen: (id) => socket?.send({ type: "mark_seen", note_id: id }),
+  });
   const startOverlay = el("div", { class: "overlay hidden" },
     el("button", { type: "button", class: "btn primary big" }, "Click to start the call"));
 
@@ -81,7 +89,8 @@ export function renderCall({ root, query }: RouteContext): View {
       el("div", { class: "cols" },
         el("section", { class: "col" }, el("h2", {}, "Transcript"), transcript),
         el("section", { class: "col" }, el("h2", {}, "Notes"), notesCol)),
-      el("footer", { class: "call-foot" }, holdBtn, endBtn),
+      el("footer", { class: "call-foot" }, el("span", { class: "foot-left" }, holdBtn, managerLink), endBtn),
+      alertPanel.element,
       startOverlay),
   );
 
@@ -189,11 +198,13 @@ export function renderCall({ root, query }: RouteContext): View {
         n.status = ev.status;
         if (ev.status === "fixed") n.color = "green";
         onNote(n);
+        alertPanel.update(ev.note_id, ev.status);
         break;
       }
       case "alert":
         notesById.set(ev.note.id, ev.note);
         onNote(ev.note, true);
+        alertPanel.add(ev.note, ev.unfixed_s);
         break;
       case "status":
         onStatus(ev);
@@ -247,7 +258,6 @@ export function renderCall({ root, query }: RouteContext): View {
   };
 
   // ---- connect and play ----
-  const callId = crypto.randomUUID();
   const url = backendUrl(callId);
   const problem = backendProblem(url, location.protocol);
   if (problem) {
@@ -310,6 +320,7 @@ export function renderCall({ root, query }: RouteContext): View {
     dispose() {
       ended = true;
       window.clearInterval(timer);
+      alertPanel.dispose();
       replay?.stop();
       socket?.close();
       if (ctx.state !== "closed") void ctx.close();

@@ -1,0 +1,115 @@
+"""Flash-lite spotter: turns a closed Turn into checkable Statements.
+
+`client` is any object exposing `await client.aio.models.generate_content(
+model=..., contents=..., config=...)` returning an object with `.text`
+(a google.genai Client, or a fake in tests). `catalog_hint` is caller-supplied
+text (e.g. product ids) so this module stays domain-agnostic.
+"""
+import json
+from dataclasses import dataclass, field
+
+from google.genai import types
+from pydantic import BaseModel
+
+from backend.models import Statement, Turn
+
+
+class _Detail(BaseModel):
+    # key/value pairs rather than a dict: the response schema forbids open-ended objects
+    key: str
+    value: str
+
+
+class _RawStatement(BaseModel):
+    type: str
+    text: str
+    details: list[_Detail] = []
+
+    def details_dict(self) -> dict:
+        out: dict = {}
+        for d in self.details:
+            v = d.value.strip()
+            out[d.key] = int(v) if v.isdigit() else v
+        return out
+
+
+class _RawResult(BaseModel):
+    statements: list[_RawStatement]
+    needs_more_context: bool
+
+
+@dataclass
+class SpotResult:
+    statements: list[Statement] = field(default_factory=list)
+    needs_more_context: bool = False
+
+
+class Spotter:
+    def __init__(self, client, pack, settings, catalog_hint: str = ""):
+        self.client = client
+        self.pack = pack
+        self.settings = settings
+        self.catalog_hint = catalog_hint
+        self._n = 0  # statement counter: ids unique across the whole call
+        self._system = self._build_system()
+
+    def _build_system(self) -> str:
+        types_block = "\n".join(
+            f'- {name}: e.g. "{spec.example}" (key fields: {", ".join(spec.key_fields)})'
+            for name, spec in self.pack.statement_types.items()
+        )
+        customer = ", ".join(self.pack.customer_side_types)
+        return (
+            "You listen to a live retail sales call and extract statements that can be fact-checked.\n"
+            f"{self.pack.domain_prompt}\n\n"
+            "The input may be code-mixed Hindi-English in Roman or Devanagari script.\n\n"
+            f"Statement types:\n{types_block}\n\n"
+            f"{self.catalog_hint}\n\n"
+            "Rules:\n"
+            "- Extract only checkable factual claims, one statement per claim, quoting or closely "
+            "paraphrasing the speaker in `text`.\n"
+            "- Put every identifiable field into `details` (use the key fields above); always set "
+            "`details.product_id` when the product can be determined, using the ids above.\n"
+            f"- Turns by the customer yield only {customer}; never emit other types for them.\n"
+            "- Opinions, questions, greetings and chit-chat are not claims.\n"
+            "- For a fragment with no product and no claim by the rep (e.g. babble), return an "
+            "empty statements list.\n"
+            "- If the turn is an incomplete sentence that likely continues (e.g. \"The phone is\"), "
+            "return no statements and set needs_more_context to true; otherwise false.\n"
+            "- Use earlier turns only as context to resolve what is being talked about."
+        )
+
+    def _contents(self, turn: Turn, history: list[Turn], customer_id: str) -> str:
+        recent = history[-self.settings.context_turns:]
+        hist = "\n".join(f"[{t.side}] {t.text}" for t in recent) or "(none)"
+        return (
+            f"Customer id: {customer_id}\n"
+            f"Earlier turns:\n{hist}\n\n"
+            f"Turn to analyse (speaker: {turn.side}):\n{turn.text}"
+        )
+
+    async def spot(self, turn: Turn, history: list[Turn], customer_id: str) -> SpotResult:
+        config = types.GenerateContentConfig(
+            system_instruction=self._system,
+            response_mime_type="application/json",
+            response_schema=_RawResult,
+            temperature=0.0,
+        )
+        resp = await self.client.aio.models.generate_content(
+            model=self.settings.spot_model,
+            contents=self._contents(turn, history, customer_id),
+            config=config,
+        )
+        raw = _RawResult.model_validate(json.loads(resp.text))
+        customer_side = turn.side != "rep"
+        out: list[Statement] = []
+        for r in raw.statements:
+            if customer_side and r.type not in self.pack.customer_side_types:
+                continue
+            if r.type not in self.pack.statement_types:
+                continue
+            self._n += 1
+            out.append(Statement(id=f"s-{self._n:04d}", speaker=turn.side, type=r.type,
+                                 text=r.text, details=r.details_dict(), turn_id=turn.id,
+                                 t_spoken_end=turn.t_end))
+        return SpotResult(out, raw.needs_more_context)

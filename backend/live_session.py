@@ -19,6 +19,20 @@ MIME = "audio/pcm;rate=16000"
 BACKOFF_S = (0.2, 0.5, 1.0)  # then 1 s per further attempt
 BYTES_PER_S = 16000 * 2  # 16 kHz, 16-bit mono
 MAX_BUFFER_BYTES = 2 * BYTES_PER_S
+MAX_FAILURES = 5  # consecutive data-less attempts (~2.7 s of backoff) before giving up
+FATAL_WS_CLOSE = frozenset({1007, 1008})  # invalid argument / policy (model, permission)
+
+
+class LiveFatalError(Exception):
+    """The Live session cannot be (re)established; the call should end."""
+
+
+def _is_fatal(e: Exception) -> bool:
+    from google.genai import errors
+
+    if isinstance(e, errors.ClientError):  # 4xx: wrong model, permission, quota, bad config
+        return True
+    return isinstance(e, errors.APIError) and e.code in FATAL_WS_CLOSE
 
 
 def make_genai_client(settings):
@@ -53,33 +67,43 @@ class LiveTranscriber:
         self._buffered = 0
         self._closed = False
         self._reconnecting = False
+        self._got_data = False
 
     # ----------------------------------------------------------------- public
     async def run(self) -> None:
+        """Transcribe until close(); raises LiveFatalError when reconnecting is hopeless."""
         if self._connect is None:
             self._connect = make_genai_client(self.settings).aio.live.connect
-        failures = 0
+        failures = 0  # consecutive connections that produced no server data
         while not self._closed:
+            self._got_data = False
             try:
                 async with self._connect(model=self.settings.live_model,
                                          config=self._config) as session:
+                    # flush while _session is still None, so send() keeps buffering and no
+                    # fresh frame can overtake the buffered ones (_flush drains to empty)
+                    await self._flush(session)
                     self._session = session
-                    failures = 0
                     if self._reconnecting:
                         self._reconnecting = False
                         self._on_status("live")
-                    await self._flush(session)
                     why = await self._receive(session)
-                log.info("%s live session ended (%s); reconnecting", self.side, why)
+                log.info("%s live session ended (%s)", self.side, why)
+                error = why
             except Exception as e:  # CancelledError is a BaseException and propagates
                 if self._closed:
                     break
+                if _is_fatal(e):
+                    raise LiveFatalError(f"{self.side}: {e!r}") from e
                 log.warning("%s live session failed: %r", self.side, e)
-                failures += 1
+                error = repr(e)
             finally:
                 self._session = None
             if self._closed:
                 break
+            failures = 0 if self._got_data else failures + 1
+            if failures >= MAX_FAILURES:
+                raise LiveFatalError(f"{self.side}: {failures} attempts without data ({error})")
             if not self._reconnecting:
                 self._reconnecting = True
                 self._on_status("reconnecting")
@@ -131,6 +155,7 @@ class LiveTranscriber:
                 sc = msg.server_content
                 if sc is None:
                     continue  # setup_complete, usage metadata, ...
+                self._got_data = True
                 if sc.input_transcription is not None and sc.input_transcription.text:
                     self._on_text(sc.input_transcription.text)
                 # sc.model_turn (the model's audio reply) is dropped on purpose

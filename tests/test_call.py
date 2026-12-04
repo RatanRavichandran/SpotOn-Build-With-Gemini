@@ -2,12 +2,15 @@
 import asyncio
 from contextlib import asynccontextmanager
 
+import pytest
+from google.genai import errors as genai_errors
 from google.genai import types
 
+import backend.call as call_module
 from agents.checker.agent import CallContext
 from backend.call import CallDeps, CallSession, ManagerHub
 from backend.decide import Decider
-from backend.live_session import LiveTranscriber, SYSTEM_INSTRUCTION
+from backend.live_session import MAX_FAILURES, SYSTEM_INSTRUCTION, LiveFatalError, LiveTranscriber
 from backend.models import AfterCall, CheckResult, Source, Statement
 from backend.spotter import SpotResult
 from config.pack import load_pack
@@ -38,14 +41,18 @@ def model_audio_msg():
 class FakeLiveSession:
     """Mimics google.genai AsyncSession: receive() yields until turn_complete, then returns."""
 
-    def __init__(self):
+    def __init__(self, send_delay: float = 0.0, hang_close: bool = False):
         self.inbox: asyncio.Queue = asyncio.Queue()
         self.audio: list[bytes] = []
         self.closed = False
+        self.send_delay = send_delay
+        self.hang_close = hang_close  # the first explicit close() never returns (half-open)
 
     async def send_realtime_input(self, *, audio=None, **_):
         if self.closed:
             raise ConnectionError("session closed")
+        if self.send_delay:
+            await asyncio.sleep(self.send_delay)
         self.audio.append(audio.data)
         assert audio.mime_type == "audio/pcm;rate=16000"
 
@@ -59,6 +66,9 @@ class FakeLiveSession:
                 return
 
     async def close(self):
+        if self.hang_close:
+            self.hang_close = False
+            await asyncio.Event().wait()
         if not self.closed:
             self.closed = True
             self.inbox.put_nowait(ConnectionError("closed"))  # a real close wakes recv()
@@ -67,10 +77,14 @@ class FakeLiveSession:
 class FakeLive:
     """live_factory(side) -> connect(model=, config=) async context manager."""
 
-    def __init__(self, fail_connects: int = 0):
+    def __init__(self, fail_connects: int = 0, error=lambda: ConnectionError("connect refused"),
+                 prefill=None, **session_kw):
         self.sessions: dict[str, list[FakeLiveSession]] = {"rep": [], "customer": []}
         self.connects: list[tuple[str, str, types.LiveConnectConfig]] = []
         self.fail_connects = fail_connects
+        self.error = error
+        self.prefill = prefill  # n -> items queued on the n-th session (0-based) of a side
+        self.session_kw = session_kw
 
     def __call__(self, side):
         @asynccontextmanager
@@ -78,8 +92,11 @@ class FakeLive:
             self.connects.append((side, model, config))
             if self.fail_connects:
                 self.fail_connects -= 1
-                raise ConnectionError("connect refused")
-            s = FakeLiveSession()
+                raise self.error()
+            s = FakeLiveSession(**self.session_kw)
+            if self.prefill is not None:
+                for item in self.prefill(len(self.sessions[side])):
+                    s.inbox.put_nowait(item)
             self.sessions[side].append(s)
             try:
                 yield s
@@ -158,7 +175,7 @@ async def until(cond, timeout=2.0):
 
 
 class Harness:
-    def __init__(self, *, checker=None, after_call=None, hub=None, live=None):
+    def __init__(self, *, checker=None, after_call=None, hub=None, live=None, decider=Decider):
         self.clock = FakeClock(1000.0)
         self.live = live or FakeLive()
         self.logger = RecordingLogger()
@@ -176,7 +193,7 @@ class Harness:
 
         deps = CallDeps(
             spotter=spotter_factory, checker=self.checker,
-            decider_factory=lambda clock: Decider(PACK, settings, clock),
+            decider_factory=lambda clock: decider(PACK, settings, clock),
             logger=self.logger, after_call=after_call, live_factory=self.live,
             settings=settings, vocab=PACK.vocab, hub=self.hub)
         self.session = CallSession("call-1", START, self.send_json, self.send_bytes, deps,
@@ -398,3 +415,133 @@ async def test_incomplete_turn_is_joined_with_the_next():
     assert turns[1].joins == 1 and turns[1].id == "rep-t-002"
     assert [t.id for _, t in h.logger.turns] == ["rep-t-002"]  # the held part is not history
     assert h.spotters[0].calls[1][1] == []
+    # the browser already has the held words under rep-t-001: the merged turn adds only new words
+    finals = [(e["turn_id"], e["text"]) for e in h.events("transcript") if e["final"]]
+    assert finals == [("rep-t-001", "The Nova X 5G is"), ("rep-t-002", "39,999")]
+
+
+# ------------------------------------------------------------- fix round 1: reconnect ceiling
+def transcriber(live, side="rep", **kw):
+    delays: list[float] = []
+
+    async def sleep(d):
+        delays.append(d)
+        await asyncio.sleep(0)
+
+    statuses: list[str] = []
+    tr = LiveTranscriber(side, settings, ["Nova X 5G"], lambda t: None, lambda: None,
+                         statuses.append, connect=live(side), sleep=sleep, **kw)
+    return tr, delays, statuses
+
+
+async def test_live_gives_up_after_5_failed_connects():
+    live = FakeLive(fail_connects=100)
+    tr, delays, statuses = transcriber(live)
+    with pytest.raises(LiveFatalError):
+        await asyncio.wait_for(tr.run(), 1)
+    assert len(live.connects) == MAX_FAILURES == 5
+    assert delays == [0.2, 0.5, 1.0, 1.0]  # ~2.7 s in real time
+    assert statuses == ["reconnecting"]
+
+
+async def test_live_gives_up_when_server_accepts_then_drops():
+    live = FakeLive(prefill=lambda n: [ConnectionError("dropped at once")])
+    tr, delays, _ = transcriber(live)
+    with pytest.raises(LiveFatalError):
+        await asyncio.wait_for(tr.run(), 1)
+    assert len(live.sessions["rep"]) == 5 and all(s.closed for s in live.sessions["rep"])
+
+
+async def test_live_client_error_is_fatal_at_once():
+    live = FakeLive(fail_connects=1, error=lambda: genai_errors.ClientError(
+        403, {"error": {"message": "permission denied", "status": "PERMISSION_DENIED"}}))
+    tr, delays, statuses = transcriber(live)
+    with pytest.raises(LiveFatalError):
+        await asyncio.wait_for(tr.run(), 1)
+    assert len(live.connects) == 1 and delays == [] and statuses == []
+
+
+async def test_live_data_resets_the_failure_count():
+    # 7 sessions in a row deliver a transcript and then drop: always worth reconnecting
+    live = FakeLive(prefill=lambda n: [text_msg(f"part {n}"), ConnectionError("drop")]
+                    if n < 7 else [])
+    texts: list[str] = []
+    tr = LiveTranscriber("rep", settings, [], texts.append, lambda: None, lambda s: None,
+                         connect=live("rep"), sleep=lambda d: asyncio.sleep(0))
+    task = asyncio.create_task(tr.run())
+    await until(lambda: len(live.sessions["rep"]) == 8)
+    await tr.close()
+    await asyncio.wait_for(task, 1)  # ended by close(), not LiveFatalError
+    assert texts == [f"part {n}" for n in range(7)]
+
+
+async def test_call_ends_live_failed_when_transcription_is_hopeless():
+    h = Harness(live=FakeLive(fail_connects=1000))
+    h.task = asyncio.create_task(h.session.run())
+    await asyncio.wait_for(h.task, 2)
+    assert [(c, r) for c, r, _ in h.logger.finished] == [("call-1", "live_failed")]
+    assert h.events("status")[-1] == {"type": "status", "state": "ended", "reason": "live_failed"}
+    pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task() and not t.done()]
+    assert pending == []
+
+
+async def test_buffered_audio_is_sent_before_new_audio():
+    gate = asyncio.Event()
+
+    async def gated_sleep(d):
+        await gate.wait()
+
+    live = FakeLive(fail_connects=1, send_delay=0.002)
+    tr = LiveTranscriber("rep", settings, [], lambda t: None, lambda: None, lambda s: None,
+                         connect=live("rep"), sleep=gated_sleep)
+    task = asyncio.create_task(tr.run())
+    await until(lambda: live.connects)
+    old = [bytes([i]) * 1280 for i in range(10)]
+    for c in old:
+        await tr.send(c)
+    gate.set()
+    await until(lambda: live.sessions["rep"])
+    await tr.send(b"\xff" * 1280)  # arrives while the buffer is still being flushed
+    s = live.sessions["rep"][0]
+    await until(lambda: len(s.audio) == 11)
+    await tr.close()
+    await asyncio.wait_for(task, 1)
+    assert s.audio == old + [b"\xff" * 1280]
+
+
+# ------------------------------------------------------------- fix round 1: resilience
+class FlakyDecider(Decider):
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.results = 0
+
+    def on_result(self, check, t_spoken_end):
+        self.results += 1
+        if self.results == 1:
+            raise RuntimeError("decider bug")
+        return super().on_result(check, t_spoken_end)
+
+    def tick(self):
+        raise RuntimeError("tick bug")
+
+
+async def test_decider_errors_do_not_end_the_call():
+    h = Harness(decider=FlakyDecider)
+    await h.start()
+    h.live.say("rep", "Nova X 5G is 39,999")
+    await until(lambda: len(h.checker.calls) == 1)
+    await asyncio.sleep(0.02)  # the failing on_result and several failing ticks happen
+    h.live.say("rep", "Again, 39,999 for the Nova X 5G")
+    await until(lambda: h.events("note"))
+    assert not h.task.done()
+    await h.stop()
+    assert h.events("note")[0]["note"]["id"] == "s-0002"
+    assert h.logger.finished[0][1] == "user"
+
+
+async def test_end_does_not_wait_on_a_half_open_live_socket(monkeypatch):
+    monkeypatch.setattr(call_module, "CLOSE_TIMEOUT_S", 0.05)
+    h = Harness(live=FakeLive(hang_close=True))
+    await h.start()
+    await asyncio.wait_for(h.stop("disconnect"), 1)
+    assert [(c, r) for c, r, _ in h.logger.finished] == [("call-1", "disconnect")]

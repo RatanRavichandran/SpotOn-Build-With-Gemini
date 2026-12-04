@@ -14,7 +14,7 @@ from functools import partial
 from typing import Any, Protocol
 
 from agents.checker.agent import CallContext
-from backend.live_session import LiveTranscriber
+from backend.live_session import LiveFatalError, LiveTranscriber
 from backend.models import AfterCall, CheckResult, Turn
 from backend.turns import TurnGrouper
 from config.settings import settings as default_settings
@@ -25,6 +25,7 @@ SIDES = ("rep", "customer")
 CHANNEL_SIDES = {0: "rep", 1: "customer"}  # 2 = ask audio in (Task 12); 3 = ask audio out
 MANAGER_EVENTS = frozenset({"alert", "note_update", "summary"})
 MAX_CHECKS = 4
+CLOSE_TIMEOUT_S = 2.0
 
 
 class CallLogger(Protocol):
@@ -123,7 +124,9 @@ class CallSession:
         self._spotter = deps.spotter()
         self._decider = deps.decider_factory(clock)
         self._logged_rows = 0
-        self._groupers = {s: TurnGrouper(s, self.settings.turn_silence_ms, clock) for s in SIDES}
+        self._groupers = {s: TurnGrouper(s, self.settings.turn_silence_ms, clock,
+                                         max_joins=self.settings.max_joins) for s in SIDES}
+        self._held: dict[str, Turn | None] = {s: None for s in SIDES}  # awaiting a join
         self._transcribers = {
             s: LiveTranscriber(s, self.settings, deps.vocab,
                                on_text=partial(self._on_text, s),
@@ -158,7 +161,7 @@ class CallSession:
                 self._tg = tg
                 self._spawn(self._send_loop())
                 for side in SIDES:
-                    self._spawn(self._transcribers[side].run())
+                    self._spawn(self._run_transcriber(side))
                     self._spawn(self._poll_loop(side))
                 self._spawn(self._turn_worker())
                 self._spawn(self._tick_loop())
@@ -186,8 +189,12 @@ class CallSession:
 
     async def _shutdown(self, reason: str) -> None:
         try:
-            for tr in self._transcribers.values():
-                await tr.close()
+            closing = asyncio.gather(*(tr.close() for tr in self._transcribers.values()),
+                                     return_exceptions=True)
+            try:  # a half-open socket must not delay finish_call
+                await asyncio.wait_for(closing, CLOSE_TIMEOUT_S)
+            except TimeoutError:
+                log.warning("closing live sessions timed out for %s", self.call_id)
             me = asyncio.current_task()
             others = [t for t in list(self._tasks) if t is not me]
             for t in others:
@@ -250,8 +257,13 @@ class CallSession:
 
     def _close_turn(self, turn: Turn) -> None:
         self._closed_at[turn.id] = self.clock()
+        text, held = turn.text, self._held[turn.side]
+        if held is not None and turn.joins > 0 and text.startswith(held.text):
+            # the held part was already shown under its own turn id: send only the new words
+            text = text[len(held.text):].strip()
+            self._held[turn.side] = None
         self._emit({"type": "transcript", "side": turn.side, "turn_id": turn.id,
-                    "text": turn.text, "final": True})
+                    "text": text, "final": True})
         self._emit({"type": "turn_closed", "side": turn.side, "turn_id": turn.id})
         self._turns.put_nowait(turn)
 
@@ -260,18 +272,31 @@ class CallSession:
         while True:
             await self._safe_send(await self._outbox.get())
 
+    async def _run_transcriber(self, side: str) -> None:
+        try:
+            await self._transcribers[side].run()
+        except LiveFatalError as e:
+            log.error("call %s: live transcription failed: %s", self.call_id, e)
+            await self.end("live_failed")
+
     async def _poll_loop(self, side: str) -> None:
         g = self._groupers[side]
         while True:
-            turn = g.poll()
-            if turn is not None:
-                self._close_turn(turn)
+            try:
+                turn = g.poll()
+                if turn is not None:
+                    self._close_turn(turn)
+            except Exception:  # never let a grouper bug end the call
+                log.exception("poll failed for %s in call %s", side, self.call_id)
             await self._sleep(self._poll_s)
 
     async def _tick_loop(self) -> None:
         while True:
-            for ev in self._decider.tick():
-                self._emit(ev)
+            try:
+                for ev in self._decider.tick():
+                    self._emit(ev)
+            except Exception:
+                log.exception("decider tick failed in call %s", self.call_id)
             await self._sleep(self._tick_s)
 
     async def _cap_timer(self) -> None:
@@ -292,18 +317,19 @@ class CallSession:
         t_spotted = self.clock()
         if res.needs_more_context and not res.statements and turn.joins < self.settings.max_joins:
             self._groupers[turn.side].hold(turn)  # prefixed to this side's next turn
+            self._held[turn.side] = turn
             self._closed_at.pop(turn.id, None)
             return
         self.history.append(turn)
         self._safe_log("log_turn", self.call_id, turn)
+        t_closed = self._closed_at.pop(turn.id, t_spotted)
         for stmt in res.statements:
             pid = stmt.details.get("product_id")
             if pid:
                 self.product_in_focus = pid
             ctx = CallContext(customer_id=self.customer_id,
                               product_in_focus=self.product_in_focus, lang=self.lang)
-            timings = {"turn_closed": self._closed_at.pop(turn.id, t_spotted),
-                       "spotted": t_spotted}
+            timings = {"turn_closed": t_closed, "spotted": t_spotted}
             self._spawn(self._check(stmt, ctx, timings))
 
     async def _check(self, stmt, ctx: CallContext, timings: dict[str, float]) -> None:
@@ -313,6 +339,12 @@ class CallSession:
             except Exception:
                 log.exception("check %s failed in call %s", stmt.id, self.call_id)
                 return
+        try:
+            self._decide(result, stmt, timings)
+        except Exception:  # a decider bug must not end the call
+            log.exception("deciding %s failed in call %s", stmt.id, self.call_id)
+
+    def _decide(self, result: CheckResult, stmt, timings: dict[str, float]) -> None:
         timings["checked"] = self.clock()
         events = self._decider.on_result(result, stmt.t_spoken_end)
         rows = self._decider.log_rows[self._logged_rows:]

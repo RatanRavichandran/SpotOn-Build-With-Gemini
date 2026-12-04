@@ -36,6 +36,7 @@ function setup(mode: "talk" | "live") {
 afterEach(() => {
   vi.resetAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 function browserTab() {
@@ -451,7 +452,26 @@ it("treats an unknown noise query value as off", async () => {
 it.each([
   [{ reason: "busy" }, "busy right now"],
   [{ reason: "rate_limited", retry_after_min: 42 }, "42 minutes"],
-])("refusal %j says why and points to the recorded demo video", async (extra, text) => {
+])("refusal %j says why and shows the demo video button when a URL is set", async (extra, text) => {
+  vi.stubEnv("VITE_DEMO_VIDEO_URL", "https://video.example/demo");
+  const root = await refused(extra);
+  expect(root.querySelector(".banner")!.textContent).toContain(text);
+  const link = root.querySelector<HTMLAnchorElement>(".demo-video a.btn.primary")!;
+  expect(link.href).toBe("https://video.example/demo");
+  expect(link.rel).toContain("noopener");
+  expect(root.textContent).not.toContain("Preparing the call summary");
+});
+
+it.each([[{ reason: "busy" }], [{ reason: "rate_limited", retry_after_min: 5 }]])(
+  "refusal %j without a demo URL shows plain text and no link", async (extra) => {
+    vi.stubEnv("VITE_DEMO_VIDEO_URL", "");
+    const root = await refused(extra);
+    expect(root.querySelector(".demo-video")).toBeNull();
+    expect(root.querySelectorAll(".banner a[href^=http]")).toHaveLength(0);
+    expect(root.querySelector(".banner")!.textContent).toContain("recorded demo video");
+  });
+
+async function refused(extra: object): Promise<HTMLElement> {
   vi.mocked(wavSource).mockResolvedValue({} as WavClip);
   vi.mocked(startReplay).mockReturnValue({ stop: vi.fn(), setVolume: vi.fn(), done: new Promise<void>(() => {}) });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [{ id: "demo" }] }));
@@ -463,14 +483,8 @@ it.each([
   });
   ws.opened.mockResolvedValue(undefined);
   const root = document.createElement("div");
-  const view = renderCall({ root, params: {}, query: new URLSearchParams({ mode: "replay", script: "demo" }) });
-  try {
-    await vi.waitFor(() => expect(ws.on.mock.calls.some(([type]) => type === "status")).toBe(true));
-    ws.on.mock.calls.find(([type]) => type === "status")![1]({ type: "status", state: "ended", ...extra });
-    expect(root.querySelector(".banner")!.textContent).toContain(text);
-    expect(root.querySelector(".banner")!.textContent).toContain("recorded demo video");
-    expect(root.textContent).not.toContain("Preparing the call summary");
-  } finally {
-    view.dispose?.();
-  }
-});
+  renderCall({ root, params: {}, query: new URLSearchParams({ mode: "replay", script: "demo" }) });
+  await vi.waitFor(() => expect(ws.on.mock.calls.some(([type]) => type === "status")).toBe(true));
+  ws.on.mock.calls.find(([type]) => type === "status")![1]({ type: "status", state: "ended", ...extra });
+  return root;
+}

@@ -40,6 +40,8 @@ class Settings(BaseSettings):
 
     allowed_origin: str = ""
     # Shared secret of the test harness (scripts/replay.py --source test). Empty: nobody can set a source.
+    # Secret for judge links (?judge=...): skips the per-client rate limit only. Empty = disabled.
+    judge_token: str = Field("", validation_alias=AliasChoices("JUDGE_TOKEN", "judge_token"))
     test_harness_token: str = Field("", validation_alias=AliasChoices("SPOT_ON_TEST_TOKEN", "test_harness_token"))
     after_call_agent_id: str = ""
     after_call_firestore_project: str = ""

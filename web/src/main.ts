@@ -1,5 +1,6 @@
 import "./styles.css";
 import { el } from "./dom";
+import { captureJudgeToken } from "./judge";
 import { startRouter } from "./router";
 import { renderCall } from "./views/call";
 import { renderAsk } from "./views/ask";
@@ -7,6 +8,8 @@ import { renderLanding } from "./views/landing";
 import { renderManager } from "./views/manager";
 import { placeholder } from "./views/placeholder";
 import { renderResults } from "./views/results";
+
+captureJudgeToken(); // before routing, so the token never stays in the address bar
 
 startRouter(
   document.getElementById("app")!,

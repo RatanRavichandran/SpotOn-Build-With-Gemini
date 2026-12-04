@@ -1,3 +1,4 @@
+import { judgeToken } from "./judge";
 import type { Channel, ServerEvent, SocketEvent, StartMessage } from "./types";
 
 /** Binary client frame: byte 0 = channel, then PCM16LE 16 kHz mono. */
@@ -87,7 +88,8 @@ export class CallSocket {
   }
 
   start(msg: StartMessage): void {
-    this.send(msg);
+    const judge = judgeToken();
+    this.send(judge ? { ...msg, judge_token: judge } : msg);
   }
 
   /** Returns whether the message was actually sent (the socket is open). */

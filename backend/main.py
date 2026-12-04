@@ -259,6 +259,10 @@ def create_app(settings=default_settings,
         token = start.pop("source_token", None)
         harness = bool(settings.test_harness_token) and isinstance(token, str) and hmac.compare_digest(
             token.encode(), settings.test_harness_token.encode())
+        # A judge link skips the per-client rate limit. It is its own flag: it never sets a source.
+        judge_sent = start.pop("judge_token", None)
+        judge = bool(settings.judge_token) and isinstance(judge_sent, str) and hmac.compare_digest(
+            judge_sent.encode(), settings.judge_token.encode())
         trusted = harness and start.get("source") == "test"
         if not trusted:
             start.pop("source", None)
@@ -269,7 +273,7 @@ def create_app(settings=default_settings,
         if not gate.try_enter():
             await _refuse(ws, {"reason": "busy"})
             return
-        if not trusted and not limiter.allow(ip):
+        if not (trusted or judge) and not limiter.allow(ip):
             gate.leave()
             await _refuse(ws, {"reason": "rate_limited",
                                "retry_after_min": limiter.minutes_until_allowed(ip)})

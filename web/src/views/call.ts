@@ -495,9 +495,12 @@ export function renderCall({ root, query }: RouteContext): View {
     fill(banner,
       el("strong", {}, message),
       reason === "busy" || reason === "rate_limited"
-        ? el("span", {}, demoUrl ? " Watch the recorded demo video instead: " : " Try again later, or watch the recorded demo video.")
+        ? el("span", {}, demoUrl ? " The recorded demo shows the whole thing." : " Try again later, or watch the recorded demo video.")
         : null,
-      (reason === "busy" || reason === "rate_limited") && demoUrl ? el("a", { href: demoUrl, target: "_blank", rel: "noopener" }, "demo video") : null,
+      (reason === "busy" || reason === "rate_limited") && demoUrl
+        ? el("p", { class: "demo-video" },
+            el("a", { class: "btn primary big", href: demoUrl, target: "_blank", rel: "noopener" }, "Watch the recorded demo video"))
+        : null,
       " ",
       el("a", { class: "btn", href: "/", "data-link": true }, "Back to the start"),
     );

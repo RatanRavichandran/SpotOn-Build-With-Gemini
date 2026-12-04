@@ -169,3 +169,60 @@ def test_disallowed_origin_rejected():
         with app.client.websocket_connect("/ws/call/c1", headers={"origin": ORIGIN}) as ws:
             ws.send_json(START)
             assert ws.receive_json()["state"] == "live"
+
+
+# ---------------------------------------------------------------- judge token
+def test_a_valid_judge_token_skips_the_per_client_limit_but_not_the_source_rule():
+    app = App(judge_token="judge-secret-value", test_harness_token="harness-secret-value")
+    with app.client:
+        for _ in range(5):
+            assert _call(app, judge_token="judge-secret-value", source="test")["state"] == "live"
+    for _, start in app.logger.started:
+        assert "source" not in start  # a judge token never makes a call a test call
+        assert "judge_token" not in start and "source_token" not in start
+
+
+@pytest.mark.parametrize("sent", ["wrong", "", None, 5])
+def test_a_wrong_or_empty_judge_token_does_not_skip_the_limit(sent):
+    app = App(judge_token="judge-secret-value")
+    with app.client:
+        for _ in range(3):
+            assert _call(app, judge_token=sent)["state"] == "live"
+        assert _call(app, judge_token=sent)["reason"] == "rate_limited"
+
+
+@pytest.mark.parametrize("sent", ["", "anything", None])
+def test_an_empty_server_token_disables_the_judge_path(sent):
+    app = App(judge_token="")
+    with app.client:
+        for _ in range(3):
+            _call(app, judge_token=sent)
+        assert _call(app, judge_token=sent)["reason"] == "rate_limited"
+
+
+def test_a_judge_still_takes_a_concurrency_slot():
+    app = App(judge_token="judge-secret-value", max_concurrent=1)
+    with app.client:
+        with app.client.websocket_connect("/ws/call/a") as one:
+            one.send_json(START)
+            assert one.receive_json()["state"] == "live"
+            with app.client.websocket_connect("/ws/call/b") as two:
+                two.send_json({**START, "judge_token": "judge-secret-value"})
+                assert two.receive_json()["reason"] == "busy"
+
+
+def test_the_limits_come_from_settings():
+    app = App(calls_per_ip_hour=1)
+    with app.client:
+        assert _call(app)["state"] == "live"
+        assert _call(app)["reason"] == "rate_limited"
+
+
+def test_judge_token_is_read_from_the_environment(monkeypatch):
+    from config.settings import Settings
+
+    monkeypatch.setenv("JUDGE_TOKEN", "from-env")
+    monkeypatch.setenv("CALLS_PER_IP_HOUR", "7")
+    monkeypatch.setenv("MAX_CONCURRENT", "9")
+    s = Settings(_env_file=None)
+    assert (s.judge_token, s.calls_per_ip_hour, s.max_concurrent) == ("from-env", 7, 9)

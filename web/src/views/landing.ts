@@ -1,3 +1,4 @@
+import { captureJudgeToken } from "../judge";
 import { el } from "../dom";
 import type { RouteContext } from "../router";
 import { liveCaptureSupport, micSupport } from "../audio/capture";
@@ -24,6 +25,7 @@ export async function loadCalls(): Promise<CallInfo[]> {
 }
 
 export function renderLanding({ root }: RouteContext): void {
+  captureJudgeToken(); // a judge link lifts the call limit; the token is kept for this tab and hidden
   let replayLang: Lang = "en";
   let replayNoise: NoiseLevel = "off";
   let calls: CallInfo[] = [];

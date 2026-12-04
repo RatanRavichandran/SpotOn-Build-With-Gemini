@@ -1,0 +1,159 @@
+import pytest
+
+from backend.decide import Decider
+from backend.models import CheckResult
+from config.pack import load_pack
+from config.settings import settings
+
+
+class FakeClock:
+    def __init__(self, t=0.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def clock():
+    return FakeClock()
+
+
+@pytest.fixture
+def decider(clock):
+    return Decider(load_pack("electronics"), settings, clock)
+
+
+_n = 0
+
+
+def chk(type_="PRICE", result="WRONG", seriousness="HIGH", confidence=0.9,
+        speaker="rep", details=None, right_fact="It is 52,999", id_=None):
+    global _n
+    _n += 1
+    return CheckResult(
+        id=id_ or f"s-{_n:04d}", speaker=speaker, type=type_, text="x",
+        details={"product_id": "nova-x"} if details is None else details,
+        result=result, confidence=confidence, seriousness=seriousness,
+        right_fact=right_fact,
+    )
+
+
+def test_correct_is_quiet(decider):
+    assert decider.on_result(chk(result="CORRECT"), 0.0) == []
+    assert decider.log_rows[0]["action"] == "quiet"
+
+
+def test_wrong_high_red_then_alert_at_20s(decider, clock):
+    events = decider.on_result(chk(), 0.0)
+    assert [e["type"] for e in events] == ["note"]
+    note = events[0]["note"]
+    assert note["color"] == "red" and note["status"] == "open" and note["seq"] == 1
+    assert note["check"]["type"] == "PRICE"
+    clock.t = 19.9
+    assert decider.tick() == []
+    clock.t = 20.0
+    alerts = decider.tick()
+    assert len(alerts) == 1
+    assert alerts[0]["type"] == "alert"
+    assert alerts[0]["unfixed_s"] == 20
+    assert alerts[0]["note"]["id"] == note["id"]
+    clock.t = 60.0
+    assert decider.tick() == []
+
+
+def test_latency_ms(decider, clock):
+    clock.t = 2.5
+    note = decider.on_result(chk(), 2.0)[0]["note"]
+    assert note["latency_ms"] == 500
+    assert decider.log_rows[0]["latency_ms"] == 500
+
+
+def test_partly_right_yellow_no_alert(decider, clock):
+    note = decider.on_result(chk(result="PARTLY_RIGHT"), 0.0)[0]["note"]
+    assert note["color"] == "yellow"
+    clock.t = 100.0
+    assert decider.tick() == []
+
+
+def test_against_rules_red(decider):
+    note = decider.on_result(chk(type_="OFFER", result="AGAINST_RULES"), 0.0)[0]["note"]
+    assert note["color"] == "red"
+
+
+def test_cant_tell_high_yellow_says_nothing_backs_this(decider):
+    c = chk(result="CANT_TELL", right_fact=None)
+    note = decider.on_result(c, 0.0)[0]["note"]
+    assert note["color"] == "yellow"
+    assert note["check"]["right_fact"] == "Nothing in the store data backs this up"
+
+
+def test_cant_tell_medium_quiet(decider):
+    c = chk(type_="STOCK", result="CANT_TELL", seriousness="MEDIUM",
+            details={"product_id": "p"})
+    assert decider.on_result(c, 0.0) == []
+    assert decider.log_rows[0]["action"] == "quiet"
+
+
+def test_low_confidence_logged_no_note(decider):
+    assert decider.on_result(chk(confidence=0.59), 0.0) == []
+    assert decider.log_rows[0]["action"] == "logged_low_conf"
+
+
+def test_exactly_floor_is_not_low(decider):
+    assert len(decider.on_result(chk(confidence=0.6), 0.0)) == 1
+
+
+def test_dedupe_within_60s(decider, clock):
+    assert len(decider.on_result(chk(), 0.0)) == 1
+    clock.t = 30.0
+    assert decider.on_result(chk(), 30.0) == []
+    assert decider.log_rows[-1]["action"] == "deduped"
+    clock.t = 61.0
+    assert len(decider.on_result(chk(), 61.0)) == 1
+    assert [r["action"] for r in decider.log_rows] == ["note", "deduped", "note"]
+
+
+def test_fix_turns_green_and_cancels_alert(decider, clock):
+    note = decider.on_result(chk(), 0.0)[0]["note"]
+    clock.t = 5.0
+    events = decider.on_result(chk(result="CORRECT", right_fact=None), 5.0)
+    assert events == [{"type": "note_update", "note_id": note["id"], "status": "fixed"}]
+    assert decider.log_rows[-1]["action"] == "fixed"
+    clock.t = 25.0
+    assert decider.tick() == []
+    assert decider.notes[note["id"]].color == "green"
+    assert decider.notes[note["id"]].status == "fixed"
+
+
+def test_customer_fact_wrong_is_yellow_never_alerts(decider, clock):
+    c = chk(type_="CUSTOMER_FACT", seriousness="MEDIUM", speaker="customer",
+            details={"customer_id": "c1", "fact": "bought"})
+    note = decider.on_result(c, 0.0)[0]["note"]
+    assert note["color"] == "yellow"
+    clock.t = 100.0
+    assert decider.tick() == []
+
+
+def test_mark_seen(decider, clock):
+    note = decider.on_result(chk(), 0.0)[0]["note"]
+    events = decider.mark_seen(note["id"])
+    assert events == [{"type": "note_update", "note_id": note["id"], "status": "seen"}]
+    clock.t = 30.0
+    assert decider.tick() == []
+    assert decider.mark_seen("nope") == []
+
+
+def test_seq_increases(decider):
+    a = decider.on_result(chk(details={"product_id": "a"}), 0.0)[0]["note"]
+    b = decider.on_result(chk(details={"product_id": "b"}), 0.0)[0]["note"]
+    assert (a["seq"], b["seq"]) == (1, 2)
+
+
+def test_source_dumped_with_from_alias(decider):
+    from backend.models import Source
+    c = chk()
+    c.sources = [Source(**{"from": "catalog", "record": "r", "field": "f", "value": "v"})]
+    note = decider.on_result(c, 0.0)[0]["note"]
+    assert "from" in note["check"]["sources"][0]
+    assert "from_" not in note["check"]["sources"][0]

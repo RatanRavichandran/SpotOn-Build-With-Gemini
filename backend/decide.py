@@ -1,0 +1,139 @@
+"""Plain-code decider: turns checker results into notes, alerts, and log rows."""
+from typing import Callable
+
+from backend.models import CheckResult, Note
+
+NOTHING_BACKS = "Nothing in the store data backs this up"
+
+
+class Decider:
+    def __init__(self, pack, settings, clock: Callable[[], float]):
+        self.pack = pack
+        self.settings = settings
+        self.clock = clock
+        self.notes: dict[str, Note] = {}
+        self.log_rows: list[dict] = []
+        self._seq = 0
+        self._last_note_at: dict[tuple, float] = {}
+        self._alerted: set[str] = set()
+
+    # -- public API ---------------------------------------------------------
+
+    def on_result(self, check: CheckResult, t_spoken_end: float) -> list[dict]:
+        now = self.clock()
+        latency_ms = int((now - t_spoken_end) * 1000)
+
+        if check.confidence < self.settings.confidence_floor:
+            self._log(check, "logged_low_conf", None, None, now)
+            return []
+
+        if check.result == "CORRECT":
+            fixed = self._fix_matching(check)
+            if fixed:
+                self._log(check, "fixed", None, None, now)
+            else:
+                self._log(check, "quiet", None, None, now)
+            return fixed
+
+        color, right_fact = self._classify(check)
+        if color is None:
+            self._log(check, "quiet", None, None, now)
+            return []
+
+        key = self._dedupe_key(check)
+        last = self._last_note_at.get(key)
+        if last is not None and now - last < self.settings.dedupe_s:
+            self._log(check, "deduped", None, None, now)
+            return []
+
+        if right_fact is not None:
+            check = check.model_copy(update={"right_fact": right_fact})
+        self._seq += 1
+        note = Note(
+            id=check.id, seq=self._seq, color=color, status="open", check=check,
+            latency_ms=latency_ms, created_at=now,
+        )
+        self.notes[note.id] = note
+        self._last_note_at[key] = now
+        self._log(check, "note", color, latency_ms, now)
+        return [{"type": "note", "note": note.model_dump(by_alias=True)}]
+
+    def tick(self) -> list[dict]:
+        now = self.clock()
+        events = []
+        for note in self.notes.values():
+            if (
+                note.color == "red"
+                and note.status == "open"
+                and note.check.seriousness == "HIGH"
+                and note.id not in self._alerted
+                and now - note.created_at >= self.settings.alert_s
+            ):
+                self._alerted.add(note.id)
+                events.append({
+                    "type": "alert",
+                    "note": note.model_dump(by_alias=True),
+                    "unfixed_s": self.settings.alert_s,
+                })
+        return events
+
+    def mark_seen(self, note_id: str) -> list[dict]:
+        note = self.notes.get(note_id)
+        if note is None or note.status != "open":
+            return []
+        note.status = "seen"
+        return [{"type": "note_update", "note_id": note_id, "status": "seen"}]
+
+    # -- internals ----------------------------------------------------------
+
+    @staticmethod
+    def _classify(check: CheckResult):
+        """Return (color, right_fact override) or (None, None) for quiet."""
+        r = check.result
+        if r == "PARTLY_RIGHT":
+            return "yellow", None
+        if r in ("WRONG", "AGAINST_RULES"):
+            if check.type == "CUSTOMER_FACT":
+                return "yellow", None
+            return "red", None
+        if r == "CANT_TELL" and check.seriousness == "HIGH":
+            return "yellow", NOTHING_BACKS
+        return None, None
+
+    def _dedupe_key(self, check: CheckResult) -> tuple:
+        spec = self.pack.statement_types.get(check.type)
+        fields = spec.key_fields if spec else []
+        return (check.type, *[check.details.get(k) for k in fields])
+
+    def _fix_matching(self, check: CheckResult) -> list[dict]:
+        if check.speaker != "rep":
+            return []
+        product = check.details.get("product_id")
+        if product is None:
+            return []
+        events = []
+        for note in self.notes.values():
+            c = note.check
+            if (
+                note.status == "open"
+                and note.color in ("red", "yellow")
+                and c.type == check.type
+                and c.details.get("product_id") == product
+            ):
+                note.status = "fixed"
+                note.color = "green"
+                events.append({"type": "note_update", "note_id": note.id, "status": "fixed"})
+        return events
+
+    def _log(self, check, action, color, latency_ms, t):
+        self.log_rows.append({
+            "check_id": check.id,
+            "type": check.type,
+            "result": check.result,
+            "confidence": check.confidence,
+            "seriousness": check.seriousness,
+            "action": action,
+            "note_color": color,
+            "latency_ms": latency_ms,
+            "t": t,
+        })

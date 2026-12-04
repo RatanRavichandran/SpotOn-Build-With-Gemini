@@ -4,6 +4,7 @@
 #   PROJECT_ID      defaults to `gcloud config get-value project`
 #   ALLOWED_ORIGIN  the web app's origin (e.g. https://spot-on.vercel.app); defaults to $ALLOWED_ORIGIN.
 #                   Without it the backend rejects every browser; re-run with the Vercel URL once known.
+#   TEST_TOKEN_SECRET optional Secret Manager secret name holding SPOT_ON_TEST_TOKEN (harness runs only).
 #   CHECK_LOCATION  optional checker Vertex location override (default: global).
 #   AFTER_CALL_AGENT_ID and ANALYST_AGENT_ID accept full Agent Engine resource names.
 set -euo pipefail
@@ -34,7 +35,7 @@ gcloud run deploy spot-on-api \
   --session-affinity \
   --allow-unauthenticated \
   --set-env-vars "ALLOWED_ORIGIN=${ALLOWED_ORIGIN},GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_LOCATION=${LOCATION},CHECK_LOCATION=${CHECK_LOCATION},GOOGLE_GENAI_USE_VERTEXAI=true,VAIS_DATASTORE_ID=${VAIS_DATASTORE_ID:-},AFTER_CALL_AGENT_ID=${AFTER_CALL_AGENT_ID:-},ANALYST_AGENT_ID=${ANALYST_AGENT_ID:-}" \
-  --set-secrets "GEMINI_API_KEY=gemini-api-key:latest"
+  --set-secrets "GEMINI_API_KEY=gemini-api-key:latest${TEST_TOKEN_SECRET:+,SPOT_ON_TEST_TOKEN=${TEST_TOKEN_SECRET}:latest}"
 
 URL="$(gcloud run services describe spot-on-api --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')"
 echo "Deployed: $URL"

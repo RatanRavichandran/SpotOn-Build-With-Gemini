@@ -1,0 +1,146 @@
+[
+  {
+    "id": "KOR|nova-x-5g|blue|128",
+    "product_id": "nova-x-5g",
+    "colour": "blue",
+    "storage": 128,
+    "store": "Koramangala",
+    "count": 6
+  },
+  {
+    "id": "KOR|nova-x-5g|blue|256",
+    "product_id": "nova-x-5g",
+    "colour": "blue",
+    "storage": 256,
+    "store": "Koramangala",
+    "count": 4
+  },
+  {
+    "id": "KOR|nova-x-5g|black|128",
+    "product_id": "nova-x-5g",
+    "colour": "black",
+    "storage": 128,
+    "store": "Koramangala",
+    "count": 0
+  },
+  {
+    "id": "KOR|nova-x-5g|black|256",
+    "product_id": "nova-x-5g",
+    "colour": "black",
+    "storage": 256,
+    "store": "Koramangala",
+    "count": 2
+  },
+  {
+    "id": "KOR|nova-lite|grey|64",
+    "product_id": "nova-lite",
+    "colour": "grey",
+    "storage": 64,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|nova-lite|grey|128",
+    "product_id": "nova-lite",
+    "colour": "grey",
+    "storage": 128,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|nova-lite|green|64",
+    "product_id": "nova-lite",
+    "colour": "green",
+    "storage": 64,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|nova-lite|green|128",
+    "product_id": "nova-lite",
+    "colour": "green",
+    "storage": 128,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|orbit-pro|silver|256",
+    "product_id": "orbit-pro",
+    "colour": "silver",
+    "storage": 256,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|orbit-pro|silver|512",
+    "product_id": "orbit-pro",
+    "colour": "silver",
+    "storage": 512,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|orbit-pro|graphite|256",
+    "product_id": "orbit-pro",
+    "colour": "graphite",
+    "storage": 256,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|orbit-pro|graphite|512",
+    "product_id": "orbit-pro",
+    "colour": "graphite",
+    "storage": 512,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|volt-book-14|silver|256",
+    "product_id": "volt-book-14",
+    "colour": "silver",
+    "storage": 256,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|volt-book-14|silver|512",
+    "product_id": "volt-book-14",
+    "colour": "silver",
+    "storage": 512,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|volt-book-pro-16|space-grey|512",
+    "product_id": "volt-book-pro-16",
+    "colour": "space-grey",
+    "storage": 512,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|volt-book-pro-16|space-grey|1024",
+    "product_id": "volt-book-pro-16",
+    "colour": "space-grey",
+    "storage": 1024,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|volt-buds|white|0",
+    "product_id": "volt-buds",
+    "colour": "white",
+    "storage": 0,
+    "store": "Koramangala",
+    "count": 3
+  },
+  {
+    "id": "KOR|volt-buds|black|0",
+    "product_id": "volt-buds",
+    "colour": "black",
+    "storage": 0,
+    "store": "Koramangala",
+    "count": 3
+  }
+]

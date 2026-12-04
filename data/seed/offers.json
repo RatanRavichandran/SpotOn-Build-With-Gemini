@@ -1,0 +1,84 @@
+[
+  {
+    "id": "OFF-12",
+    "type": "no_cost_emi",
+    "product_ids": [
+      "nova-x-5g",
+      "orbit-pro"
+    ],
+    "eligible_cards": "Credit cards from HDFC Bank, ICICI Bank and Axis Bank only",
+    "banks": [
+      "HDFC",
+      "ICICI",
+      "Axis"
+    ],
+    "card_type": "credit",
+    "months": [
+      3,
+      6
+    ],
+    "valid_until": "2026-12-31"
+  },
+  {
+    "id": "OFF-13",
+    "type": "cashback",
+    "product_ids": [
+      "volt-book-14",
+      "volt-book-pro-16"
+    ],
+    "eligible_cards": "Debit and credit cards from SBI",
+    "banks": [
+      "SBI"
+    ],
+    "card_type": "any",
+    "months": [],
+    "valid_until": "2026-12-15",
+    "amount": 3000
+  },
+  {
+    "id": "OFF-14",
+    "type": "exchange_bonus",
+    "product_ids": [
+      "nova-x-5g",
+      "nova-lite",
+      "orbit-pro"
+    ],
+    "eligible_cards": "Any payment method",
+    "banks": [],
+    "card_type": "any",
+    "months": [],
+    "valid_until": "2026-12-31",
+    "amount": 2000
+  },
+  {
+    "id": "OFF-15",
+    "type": "free_gift",
+    "product_ids": [
+      "volt-book-pro-16"
+    ],
+    "eligible_cards": "Any payment method",
+    "banks": [],
+    "card_type": "any",
+    "months": [],
+    "valid_until": "2026-11-30",
+    "gift": "Volt Sleeve 16"
+  },
+  {
+    "id": "OFF-16",
+    "type": "no_cost_emi",
+    "product_ids": [
+      "volt-book-14",
+      "volt-book-pro-16"
+    ],
+    "eligible_cards": "Credit cards from Kotak Bank only",
+    "banks": [
+      "Kotak"
+    ],
+    "card_type": "credit",
+    "months": [
+      6,
+      9
+    ],
+    "valid_until": "2027-01-31"
+  }
+]

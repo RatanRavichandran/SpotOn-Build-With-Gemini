@@ -1,0 +1,51 @@
+[
+  {
+    "id": "EX-01",
+    "brand": "Nova",
+    "model": "Nova Lite",
+    "condition": "good",
+    "value": 5000
+  },
+  {
+    "id": "EX-02",
+    "brand": "Nova",
+    "model": "Nova Lite",
+    "condition": "fair",
+    "value": 3000
+  },
+  {
+    "id": "EX-03",
+    "brand": "Nova",
+    "model": "Nova X 5G",
+    "condition": "good",
+    "value": 18000
+  },
+  {
+    "id": "EX-04",
+    "brand": "Nova",
+    "model": "Nova X 5G",
+    "condition": "fair",
+    "value": 12000
+  },
+  {
+    "id": "EX-05",
+    "brand": "Orbit",
+    "model": "Orbit Pro",
+    "condition": "good",
+    "value": 30000
+  },
+  {
+    "id": "EX-06",
+    "brand": "Orbit",
+    "model": "Orbit Pro",
+    "condition": "fair",
+    "value": 21000
+  },
+  {
+    "id": "EX-07",
+    "brand": "Other",
+    "model": "Any smartphone",
+    "condition": "good",
+    "value": 2500
+  }
+]

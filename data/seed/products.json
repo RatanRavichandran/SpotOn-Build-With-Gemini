@@ -1,0 +1,173 @@
+[
+  {
+    "id": "nova-x-5g",
+    "name": "Nova X 5G",
+    "category": "phone",
+    "price": 42999,
+    "variants": [
+      {
+        "colour": "blue",
+        "storage": 128
+      },
+      {
+        "colour": "blue",
+        "storage": 256
+      },
+      {
+        "colour": "black",
+        "storage": 128
+      },
+      {
+        "colour": "black",
+        "storage": 256
+      }
+    ],
+    "specs": {
+      "battery_mah": 5000,
+      "display": "6.7-inch AMOLED 120 Hz",
+      "camera": "50 MP main",
+      "chipset": "Volt V8",
+      "charging_w": 67
+    },
+    "warranty_months": 12,
+    "return_days": 7
+  },
+  {
+    "id": "nova-lite",
+    "name": "Nova Lite",
+    "category": "phone",
+    "price": 14999,
+    "variants": [
+      {
+        "colour": "grey",
+        "storage": 64
+      },
+      {
+        "colour": "grey",
+        "storage": 128
+      },
+      {
+        "colour": "green",
+        "storage": 64
+      },
+      {
+        "colour": "green",
+        "storage": 128
+      }
+    ],
+    "specs": {
+      "battery_mah": 5000,
+      "display": "6.5-inch LCD 90 Hz",
+      "camera": "13 MP main",
+      "chipset": "Volt V4",
+      "charging_w": 18
+    },
+    "warranty_months": 12,
+    "return_days": 7
+  },
+  {
+    "id": "orbit-pro",
+    "name": "Orbit Pro",
+    "category": "phone",
+    "price": 64999,
+    "variants": [
+      {
+        "colour": "silver",
+        "storage": 256
+      },
+      {
+        "colour": "silver",
+        "storage": 512
+      },
+      {
+        "colour": "graphite",
+        "storage": 256
+      },
+      {
+        "colour": "graphite",
+        "storage": 512
+      }
+    ],
+    "specs": {
+      "battery_mah": 4600,
+      "display": "6.8-inch LTPO AMOLED 144 Hz",
+      "camera": "108 MP main",
+      "chipset": "Volt V9",
+      "charging_w": 80
+    },
+    "warranty_months": 12,
+    "return_days": 7
+  },
+  {
+    "id": "volt-book-14",
+    "name": "Volt Book 14",
+    "category": "laptop",
+    "price": 54999,
+    "variants": [
+      {
+        "colour": "silver",
+        "storage": 256
+      },
+      {
+        "colour": "silver",
+        "storage": 512
+      }
+    ],
+    "specs": {
+      "battery_wh": 50,
+      "display": "14-inch FHD IPS",
+      "ram_gb": 16,
+      "cpu": "Volt Core 5"
+    },
+    "warranty_months": 12,
+    "return_days": 7
+  },
+  {
+    "id": "volt-book-pro-16",
+    "name": "Volt Book Pro 16",
+    "category": "laptop",
+    "price": 119999,
+    "variants": [
+      {
+        "colour": "space-grey",
+        "storage": 512
+      },
+      {
+        "colour": "space-grey",
+        "storage": 1024
+      }
+    ],
+    "specs": {
+      "battery_wh": 86,
+      "display": "16-inch 3K OLED",
+      "ram_gb": 32,
+      "cpu": "Volt Core 9"
+    },
+    "warranty_months": 12,
+    "return_days": 7
+  },
+  {
+    "id": "volt-buds",
+    "name": "Volt Buds",
+    "category": "audio",
+    "price": 3999,
+    "variants": [
+      {
+        "colour": "white",
+        "storage": 0
+      },
+      {
+        "colour": "black",
+        "storage": 0
+      }
+    ],
+    "specs": {
+      "battery_hours": 30,
+      "driver_mm": 11,
+      "anc": true,
+      "water_rating": "IPX4"
+    },
+    "warranty_months": 6,
+    "return_days": 7
+  }
+]

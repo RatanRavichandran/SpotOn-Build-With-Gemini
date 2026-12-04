@@ -1,0 +1,20 @@
+[
+  {
+    "id": "560034",
+    "city": "Bengaluru",
+    "days": 1,
+    "fee": 0
+  },
+  {
+    "id": "110001",
+    "city": "New Delhi",
+    "days": 3,
+    "fee": 199
+  },
+  {
+    "id": "400001",
+    "city": "Mumbai",
+    "days": 2,
+    "fee": 99
+  }
+]

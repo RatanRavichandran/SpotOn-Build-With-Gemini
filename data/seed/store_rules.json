@@ -1,0 +1,32 @@
+[
+  {
+    "id": "R-RET-01",
+    "topic": "returns",
+    "text": "Returns within 7 days, box unopened"
+  },
+  {
+    "id": "R-PRC-01",
+    "topic": "pricing",
+    "text": "Reps may not quote a price below the listed price without manager approval"
+  },
+  {
+    "id": "R-WAR-01",
+    "topic": "warranty",
+    "text": "Extended warranty must be purchased within 30 days of the device purchase"
+  },
+  {
+    "id": "R-EXC-01",
+    "topic": "exchange",
+    "text": "Exchange value is fixed by the grid and requires a working, unlocked device"
+  },
+  {
+    "id": "R-DLV-01",
+    "topic": "delivery",
+    "text": "Delivery timelines are quoted only from the pincode table and are not guaranteed during sale days"
+  },
+  {
+    "id": "R-INV-01",
+    "topic": "invoice",
+    "text": "A GST invoice needs the buyer's GSTIN at the time of billing"
+  }
+]

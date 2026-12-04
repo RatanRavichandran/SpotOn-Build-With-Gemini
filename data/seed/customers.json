@@ -1,0 +1,61 @@
+[
+  {
+    "id": "CUS-001",
+    "name": "Priya Nair",
+    "phone": "+91 98450 00001",
+    "purchases": [
+      {
+        "product": "Nova Lite",
+        "date": "2025-03-14",
+        "extended_warranty": false
+      }
+    ]
+  },
+  {
+    "id": "CUS-002",
+    "name": "Arjun Rao",
+    "phone": "+91 98450 00002",
+    "purchases": [
+      {
+        "product": "Volt Book 14",
+        "date": "2025-08-02",
+        "extended_warranty": true
+      }
+    ]
+  },
+  {
+    "id": "CUS-003",
+    "name": "Meera Iyer",
+    "phone": "+91 98450 00003",
+    "purchases": [
+      {
+        "product": "Orbit Pro",
+        "date": "2026-01-20",
+        "extended_warranty": true
+      },
+      {
+        "product": "Volt Buds",
+        "date": "2026-01-20",
+        "extended_warranty": false
+      }
+    ]
+  },
+  {
+    "id": "CUS-004",
+    "name": "Rohan Das",
+    "phone": "+91 98450 00004",
+    "purchases": []
+  },
+  {
+    "id": "CUS-005",
+    "name": "Sana Khan",
+    "phone": "+91 98450 00005",
+    "purchases": [
+      {
+        "product": "Nova X 5G",
+        "date": "2026-10-05",
+        "extended_warranty": false
+      }
+    ]
+  }
+]

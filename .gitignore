@@ -3,3 +3,4 @@
 __pycache__/
 .venv/
 node_modules/
+data/docs/store-policy.pdf

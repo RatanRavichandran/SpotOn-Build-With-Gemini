@@ -13,3 +13,5 @@ pytest
 pytest-asyncio
 numpy
 soundfile
+google-cloud-storage
+fpdf2

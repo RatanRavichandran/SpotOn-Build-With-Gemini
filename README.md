@@ -39,7 +39,9 @@ Browser (Vercel, Vite + TypeScript)
 
 The call-analyst agent runs on Agent Engine and is registered as "Spot On Call Analyst" in a Gemini Enterprise app in the same project. Judges cannot sign in to that app, so the public **Ask about all calls** page sends questions to the same agent through the backend. It may only run `SELECT` on the `calls` and `statements` tables and never returns raw transcript text from talk or live calls.
 
-Screenshot of the agent answering inside Gemini Enterprise: **pending** (`docs/media/gemini-enterprise.png` does not exist yet).
+The agent answering "Which calls promised no-cost EMI on any card?" inside Gemini Enterprise, over the scripted test calls:
+
+![Spot On Call Analyst answering inside Gemini Enterprise](docs/media/gemini-enterprise.png)
 
 ## Results
 
@@ -93,4 +95,4 @@ Test calls and noise are rendered with Gemini TTS: `python scripts/tts_calls.py 
 - The "CRM" is a Firestore `actions` collection. Approving a draft writes a record there and nothing else; no real CRM is connected.
 - Spot On never speaks into the call. Ask-mode audio is played only to the rep.
 - Talk and live calls are transcribed live; the transcript is kept in Firestore for the after-call summary, the BigQuery `text` column is empty for them, and audio is never stored.
-- Not done: telephony, user accounts, multiple stores, a second vertical pack. Live-call mode (tab capture) works only in desktop Chrome and has not been verified against a real meeting. The Gemini Enterprise screenshot is pending. The test calls are scripted, so the numbers say little about real phone audio.
+- Not done: telephony, user accounts, multiple stores, a second vertical pack. Live-call mode (tab capture) works only in desktop Chrome and has not been verified against a real meeting. The test calls are scripted, so the numbers say little about real phone audio.

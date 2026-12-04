@@ -7,6 +7,10 @@ Built for Build with Gemini, Challenge 3 (customer and frontline voice agents). 
 - Live app: https://spot-on-build-with-gemini.vercel.app
 - Design: `docs/superpowers/specs/2026-12-04-spot-on-design.md`
 
+## Why it matters
+
+A wrong quote costs real money. If a rep quotes the Nova X 5G at 39,999 rupees and the price is 42,999, the gap is 3,000 rupees: the store either eats it or loses an annoyed customer. A wrong exchange value, a made-up offer or a wrong return window works the same way. Spot On catches these while the customer is still on the line, and gives managers a trail of what was said, what was wrong and whether it was fixed. This is arithmetic on invented store data, not a market claim; no real cost figure is asserted here.
+
 ## How to use it (judges)
 
 1. Open the live app and pick **Replay a scripted call** (English or Hinglish). Optionally set **Store-floor noise** first (off, busy, very busy). Watch notes appear on the planted mistakes and stay quiet on correct statements.
@@ -38,6 +42,8 @@ Browser (Vercel, Vite + TypeScript)
 ## Gemini Enterprise
 
 The call-analyst agent runs on Agent Engine and is registered as "Spot On Call Analyst" in a Gemini Enterprise app in the same project. Judges cannot sign in to that app, so the public **Ask about all calls** page sends questions to the same agent through the backend. It may only run `SELECT` on the `calls` and `statements` tables and never returns raw transcript text from talk or live calls.
+
+The after-call agent is deliberately not registered in Gemini Enterprise: it only works inside a call's own session (it checks the call id against session state), so in a general chat it could only answer "record unavailable". The live call path runs on Cloud Run because a streaming phone call cannot go through a chat app; Gemini Enterprise is the managers' and analysts' workspace for the call data.
 
 The agent answering "Which calls promised no-cost EMI on any card?" inside Gemini Enterprise, over the scripted test calls:
 

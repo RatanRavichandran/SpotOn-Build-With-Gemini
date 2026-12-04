@@ -1,0 +1,90 @@
+{
+  "id": "demo-en",
+  "duration_s": 74.438,
+  "turns": [
+    {
+      "i": 0,
+      "speaker": "customer",
+      "start": 0.4,
+      "end": 7.002
+    },
+    {
+      "i": 1,
+      "speaker": "rep",
+      "start": 7.452,
+      "end": 13.614
+    },
+    {
+      "i": 2,
+      "speaker": "customer",
+      "start": 14.064,
+      "end": 17.786
+    },
+    {
+      "i": 3,
+      "speaker": "rep",
+      "start": 18.236,
+      "end": 24.118
+    },
+    {
+      "i": 4,
+      "speaker": "customer",
+      "start": 24.568,
+      "end": 31.21
+    },
+    {
+      "i": 5,
+      "speaker": "rep",
+      "start": 31.66,
+      "end": 35.422
+    },
+    {
+      "i": 6,
+      "speaker": "customer",
+      "start": 35.872,
+      "end": 41.594
+    },
+    {
+      "i": 7,
+      "speaker": "rep",
+      "start": 42.044,
+      "end": 46.046
+    },
+    {
+      "i": 8,
+      "speaker": "customer",
+      "start": 46.496,
+      "end": 51.858
+    },
+    {
+      "i": 9,
+      "speaker": "rep",
+      "start": 52.308,
+      "end": 56.51
+    },
+    {
+      "i": 10,
+      "speaker": "customer",
+      "start": 56.96,
+      "end": 60.202
+    },
+    {
+      "i": 11,
+      "speaker": "rep",
+      "start": 60.652,
+      "end": 65.134
+    },
+    {
+      "i": 12,
+      "speaker": "customer",
+      "start": 65.584,
+      "end": 69.306
+    },
+    {
+      "i": 13,
+      "speaker": "rep",
+      "start": 69.756,
+      "end": 73.438
+    }
+  ]
+}

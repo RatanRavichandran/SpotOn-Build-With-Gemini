@@ -1,10 +1,98 @@
 [
   {
     "id": "demo-en",
-    "title": "Demo call (English) - placeholder audio until Task 15",
+    "title": "Demo call (English)",
     "lang": "en",
     "customer_id": "CUS-001",
     "customer_name": "Priya Nair",
     "kind": "demo"
+  },
+  {
+    "id": "demo-hi",
+    "title": "Demo call (Hinglish)",
+    "lang": "hi-en",
+    "customer_id": "CUS-001",
+    "customer_name": "Priya Nair",
+    "kind": "demo"
+  },
+  {
+    "id": "mistakes-01",
+    "title": "Mistakes: trade-in and delivery (English)",
+    "lang": "en",
+    "customer_id": "CUS-005",
+    "customer_name": "Sana Khan",
+    "kind": "test"
+  },
+  {
+    "id": "mistakes-02",
+    "title": "Mistakes: laptop price, returns and warranty (English, talk-over)",
+    "lang": "en",
+    "customer_id": "CUS-002",
+    "customer_name": "Arjun Rao",
+    "kind": "test"
+  },
+  {
+    "id": "mistakes-03",
+    "title": "Mistakes: expired gift, EMI and price (Hinglish, talk-over)",
+    "lang": "hi-en",
+    "customer_id": "CUS-001",
+    "customer_name": "Priya Nair",
+    "kind": "test"
+  },
+  {
+    "id": "mistakes-04",
+    "title": "Mistakes: stock, cashback and delivery fee (English)",
+    "lang": "en",
+    "customer_id": "CUS-005",
+    "customer_name": "Sana Khan",
+    "kind": "test"
+  },
+  {
+    "id": "clean-01",
+    "title": "Clean call: battery and warranty (English)",
+    "lang": "en",
+    "customer_id": "CUS-005",
+    "customer_name": "Sana Khan",
+    "kind": "test"
+  },
+  {
+    "id": "clean-02",
+    "title": "Clean call: laptop offers and delivery (English, talk-over)",
+    "lang": "en",
+    "customer_id": "CUS-004",
+    "customer_name": "Rohan Das",
+    "kind": "test"
+  },
+  {
+    "id": "clean-03",
+    "title": "Clean call: earbuds (Hinglish)",
+    "lang": "hi-en",
+    "customer_id": "CUS-003",
+    "customer_name": "Meera Iyer",
+    "kind": "test"
+  },
+  {
+    "id": "clean-04",
+    "title": "Clean call: upgrade with exchange (English)",
+    "lang": "en",
+    "customer_id": "CUS-002",
+    "customer_name": "Arjun Rao",
+    "kind": "test"
+  },
+  {
+    "id": "allcorrect-01",
+    "title": "All correct: Orbit Pro, many facts (English)",
+    "lang": "en",
+    "customer_id": "CUS-003",
+    "customer_name": "Meera Iyer",
+    "kind": "test"
+  },
+  {
+    "id": "allcorrect-02",
+    "title": "All correct: Nova Lite and Nova X (Hinglish)",
+    "lang": "hi-en",
+    "customer_id": "CUS-005",
+    "customer_name": "Sana Khan",
+    "kind": "test"
   }
 ]

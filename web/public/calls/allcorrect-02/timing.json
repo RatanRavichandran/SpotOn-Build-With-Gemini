@@ -1,0 +1,78 @@
+{
+  "id": "allcorrect-02",
+  "duration_s": 60.094,
+  "turns": [
+    {
+      "i": 0,
+      "speaker": "customer",
+      "start": 0.4,
+      "end": 5.722
+    },
+    {
+      "i": 1,
+      "speaker": "rep",
+      "start": 6.172,
+      "end": 11.494
+    },
+    {
+      "i": 2,
+      "speaker": "customer",
+      "start": 11.944,
+      "end": 17.786
+    },
+    {
+      "i": 3,
+      "speaker": "rep",
+      "start": 18.236,
+      "end": 23.158
+    },
+    {
+      "i": 4,
+      "speaker": "customer",
+      "start": 23.608,
+      "end": 26.13
+    },
+    {
+      "i": 5,
+      "speaker": "rep",
+      "start": 26.58,
+      "end": 33.062
+    },
+    {
+      "i": 6,
+      "speaker": "customer",
+      "start": 33.512,
+      "end": 38.234
+    },
+    {
+      "i": 7,
+      "speaker": "rep",
+      "start": 38.684,
+      "end": 44.246
+    },
+    {
+      "i": 8,
+      "speaker": "customer",
+      "start": 44.696,
+      "end": 48.858
+    },
+    {
+      "i": 9,
+      "speaker": "rep",
+      "start": 49.308,
+      "end": 53.59
+    },
+    {
+      "i": 10,
+      "speaker": "customer",
+      "start": 54.04,
+      "end": 55.762
+    },
+    {
+      "i": 11,
+      "speaker": "rep",
+      "start": 56.212,
+      "end": 59.094
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "id": "clean-02",
+  "duration_s": 54.9,
+  "turns": [
+    {
+      "i": 0,
+      "speaker": "customer",
+      "start": 0.4,
+      "end": 7.002
+    },
+    {
+      "i": 1,
+      "speaker": "rep",
+      "start": 7.452,
+      "end": 12.614
+    },
+    {
+      "i": 2,
+      "speaker": "customer",
+      "start": 13.064,
+      "end": 17.066
+    },
+    {
+      "i": 3,
+      "speaker": "rep",
+      "start": 17.516,
+      "end": 23.078
+    },
+    {
+      "i": 4,
+      "speaker": "customer",
+      "start": 23.528,
+      "end": 28.37
+    },
+    {
+      "i": 5,
+      "speaker": "rep",
+      "start": 28.82,
+      "end": 37.742
+    },
+    {
+      "i": 6,
+      "speaker": "customer",
+      "start": 36.942,
+      "end": 41.624
+    },
+    {
+      "i": 7,
+      "speaker": "rep",
+      "start": 42.074,
+      "end": 47.916
+    },
+    {
+      "i": 8,
+      "speaker": "customer",
+      "start": 48.366,
+      "end": 51.048
+    },
+    {
+      "i": 9,
+      "speaker": "rep",
+      "start": 51.498,
+      "end": 53.9
+    }
+  ]
+}

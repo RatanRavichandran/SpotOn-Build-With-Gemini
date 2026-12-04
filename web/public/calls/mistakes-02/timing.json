@@ -1,0 +1,66 @@
+{
+  "id": "mistakes-02",
+  "duration_s": 47.73,
+  "turns": [
+    {
+      "i": 0,
+      "speaker": "customer",
+      "start": 0.4,
+      "end": 6.122
+    },
+    {
+      "i": 1,
+      "speaker": "rep",
+      "start": 6.572,
+      "end": 12.974
+    },
+    {
+      "i": 2,
+      "speaker": "customer",
+      "start": 13.424,
+      "end": 17.226
+    },
+    {
+      "i": 3,
+      "speaker": "rep",
+      "start": 17.676,
+      "end": 21.318
+    },
+    {
+      "i": 4,
+      "speaker": "customer",
+      "start": 20.518,
+      "end": 22.88
+    },
+    {
+      "i": 5,
+      "speaker": "rep",
+      "start": 23.33,
+      "end": 29.892
+    },
+    {
+      "i": 6,
+      "speaker": "customer",
+      "start": 30.342,
+      "end": 34.864
+    },
+    {
+      "i": 7,
+      "speaker": "rep",
+      "start": 35.314,
+      "end": 40.436
+    },
+    {
+      "i": 8,
+      "speaker": "customer",
+      "start": 39.636,
+      "end": 43.878
+    },
+    {
+      "i": 9,
+      "speaker": "rep",
+      "start": 44.328,
+      "end": 46.73
+    }
+  ]
+}

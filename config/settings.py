@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     call_cap_s: int = 300
     calls_per_ip_hour: int = 3
     max_concurrent: int = 5
+    # X-Forwarded-For entries our own infrastructure appends (1 = direct Cloud Run), see backend/limits.py
+    trusted_proxy_hops: int = 1
     check_timeout_s: float = 7.0
 
     allowed_origin: str = ""

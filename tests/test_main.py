@@ -53,6 +53,11 @@ def test_importing_main_is_offline():
     assert backend.main.app is not None  # real deps are only built on the first call
 
 
+def test_health_is_the_probe_and_healthz_stays_as_an_alias(a):
+    assert a.client.get("/health").json() == {"ok": True}
+    assert a.client.get("/healthz").json() == {"ok": True}
+
+
 def test_healthz_and_cors(a):
     r = a.client.get("/healthz", headers={"origin": ORIGIN})
     assert r.json() == {"ok": True}

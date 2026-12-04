@@ -20,6 +20,7 @@ from backend.after_call_client import DRAFT_BODY_LIMIT, AfterCallClient
 from backend.analyst_client import (
     REQUEST_WINDOW_S, AnalystAnswer, AnalystBusy, AnalystClient, AnalystRequestBudget, AnalystSessionLimit,
 )
+from backend.limits import ConcurrencyGate, RateLimiter, client_ip
 from backend.call import CallDeps, CallSession, ManagerHub
 from backend.models import DraftKind
 from config.settings import settings as default_settings
@@ -110,6 +111,15 @@ async def _finish_call(session: CallSession, run_task: asyncio.Task, hub: Manage
     await asyncio.gather(run_task, return_exceptions=True)
 
 
+async def _refuse(ws: WebSocket, extra: dict) -> None:
+    """Tell the browser why the call cannot start, then close."""
+    try:
+        await ws.send_json({"type": "status", "state": "ended", **extra})
+        await ws.close(code=1000)
+    except Exception as e:  # the client may already be gone
+        log.debug("refusal not delivered: %r", e)
+
+
 async def _pump(ws: WebSocket, session: CallSession) -> None:
     """Feed client frames to the session until the socket closes or the call ends."""
     while not session.ended:
@@ -150,6 +160,8 @@ def create_app(settings=default_settings,
                        allow_headers=["*"])
     hub = ManagerHub()
     app.state.hub = hub
+    limiter = RateLimiter(settings.calls_per_ip_hour)
+    gate = ConcurrencyGate(settings.max_concurrent)
     factory = deps_factory or (lambda h: build_deps(settings, h))
     analyst_budget = AnalystRequestBudget()
     if analyst is None and settings.analyst_agent_id:
@@ -164,8 +176,10 @@ def create_app(settings=default_settings,
         origin = conn.headers.get("origin")
         return origin is None or origin in origins  # non-browser clients send no Origin
 
+    # Cloud Run's front end reserves /healthz on some paths, so /health is the canonical probe.
+    @app.get("/health")
     @app.get("/healthz")
-    async def healthz():
+    async def health():
         return {"ok": True}
 
     @app.post("/api/analyst", response_model=AnalystAnswer, response_model_exclude_none=True)
@@ -245,8 +259,27 @@ def create_app(settings=default_settings,
         token = start.pop("source_token", None)
         harness = bool(settings.test_harness_token) and isinstance(token, str) and hmac.compare_digest(
             token.encode(), settings.test_harness_token.encode())
-        if not (harness and start.get("source") == "test"):
+        trusted = harness and start.get("source") == "test"
+        if not trusted:
             start.pop("source", None)
+        # Every mode counts toward the same per-client limit. The harness (valid token) is
+        # exempt from it but still takes a concurrency slot. A refused call uses neither.
+        ip = client_ip(ws.headers.get("x-forwarded-for"), ws.client.host if ws.client else None,
+                       settings.trusted_proxy_hops)
+        if not gate.try_enter():
+            await _refuse(ws, {"reason": "busy"})
+            return
+        if not trusted and not limiter.allow(ip):
+            gate.leave()
+            await _refuse(ws, {"reason": "rate_limited",
+                               "retry_after_min": limiter.minutes_until_allowed(ip)})
+            return
+        try:
+            await _serve_call(ws, call_id, start)
+        finally:
+            gate.leave()
+
+    async def _serve_call(ws: WebSocket, call_id: str, start: dict) -> None:
         deps = get_deps()
         # The public WS route identifies the manager channel. Persistent reads and writes use
         # a server-generated ID so reusing a public route cannot expose a prior call's record.

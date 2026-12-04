@@ -447,3 +447,30 @@ it("treats an unknown noise query value as off", async () => {
     view.dispose?.();
   }
 });
+
+it.each([
+  [{ reason: "busy" }, "busy right now"],
+  [{ reason: "rate_limited", retry_after_min: 42 }, "42 minutes"],
+])("refusal %j says why and points to the recorded demo video", async (extra, text) => {
+  vi.mocked(wavSource).mockResolvedValue({} as WavClip);
+  vi.mocked(startReplay).mockReturnValue({ stop: vi.fn(), setVolume: vi.fn(), done: new Promise<void>(() => {}) });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [{ id: "demo" }] }));
+  vi.stubGlobal("AudioContext", class {
+    state = "running";
+    destination = {};
+    async resume() {}
+    async close() {}
+  });
+  ws.opened.mockResolvedValue(undefined);
+  const root = document.createElement("div");
+  const view = renderCall({ root, params: {}, query: new URLSearchParams({ mode: "replay", script: "demo" }) });
+  try {
+    await vi.waitFor(() => expect(ws.on.mock.calls.some(([type]) => type === "status")).toBe(true));
+    ws.on.mock.calls.find(([type]) => type === "status")![1]({ type: "status", state: "ended", ...extra });
+    expect(root.querySelector(".banner")!.textContent).toContain(text);
+    expect(root.querySelector(".banner")!.textContent).toContain("recorded demo video");
+    expect(root.textContent).not.toContain("Preparing the call summary");
+  } finally {
+    view.dispose?.();
+  }
+});

@@ -17,7 +17,7 @@ from backend.models import Statement
 
 log = logging.getLogger(__name__)
 
-SEARCH_TIMEOUT_S = 2.5
+SEARCH_TIMEOUT_S = 2.4
 _PINCODE = re.compile(r"\b\d{6}\b")
 
 

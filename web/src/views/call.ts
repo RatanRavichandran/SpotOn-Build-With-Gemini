@@ -19,6 +19,7 @@ const END_MESSAGES: Record<string, string> = {
   disconnect: "The connection to the call was lost.",
   live_failed: "The speech service could not be reached, so the call had to stop.",
   busy: "Spot On is busy right now (call limit reached).",
+  rate_limited: "You have used the 3 calls per hour that each visitor gets.",
   error: "Something went wrong on the server and the call stopped.",
   cancelled: "The call stopped.",
 };
@@ -493,10 +494,10 @@ export function renderCall({ root, query }: RouteContext): View {
     banner.className = "banner";
     fill(banner,
       el("strong", {}, message),
-      reason === "busy"
-        ? el("span", {}, demoUrl ? " Watch the recorded demo video instead: " : " Try again in a few minutes, or watch the recorded demo video.")
+      reason === "busy" || reason === "rate_limited"
+        ? el("span", {}, demoUrl ? " Watch the recorded demo video instead: " : " Try again later, or watch the recorded demo video.")
         : null,
-      reason === "busy" && demoUrl ? el("a", { href: demoUrl, target: "_blank", rel: "noopener" }, "demo video") : null,
+      (reason === "busy" || reason === "rate_limited") && demoUrl ? el("a", { href: demoUrl, target: "_blank", rel: "noopener" }, "demo video") : null,
       " ",
       el("a", { class: "btn", href: "/", "data-link": true }, "Back to the start"),
     );
@@ -505,8 +506,9 @@ export function renderCall({ root, query }: RouteContext): View {
 
   const onStatus = (ev: Extract<ServerEvent, { type: "status" }>) => {
     if (ev.state === "ended") {
-      showEnded(END_MESSAGES[ev.reason ?? ""] ?? `The call ended (${ev.reason ?? "unknown reason"}).`, ev.reason);
-      if (ev.reason !== "busy") {
+      const wait = ev.reason === "rate_limited" && ev.retry_after_min ? ` You can call again in about ${ev.retry_after_min} minutes.` : "";
+      showEnded((END_MESSAGES[ev.reason ?? ""] ?? `The call ended (${ev.reason ?? "unknown reason"}).`) + wait, ev.reason);
+      if (ev.reason !== "busy" && ev.reason !== "rate_limited") {
         summaryStatus.className = "muted";
         summaryStatus.textContent = "Preparing the call summary…";
       }

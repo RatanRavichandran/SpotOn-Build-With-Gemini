@@ -39,4 +39,4 @@ gcloud run deploy spot-on-api \
 
 URL="$(gcloud run services describe spot-on-api --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')"
 echo "Deployed: $URL"
-echo "Set VITE_BACKEND_URL=wss://${URL#https://} in Vercel, and check: curl $URL/healthz"
+echo "Set VITE_BACKEND_URL=wss://${URL#https://} in Vercel, and check: curl $URL/health"

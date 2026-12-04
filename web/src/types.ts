@@ -54,7 +54,7 @@ export interface Note {
 }
 
 /** Reasons the server gives when a call ends (status.state === "ended"). */
-export type EndReason = "busy" | "cap" | "disconnect" | "live_failed" | "user" | "error" | "cancelled";
+export type EndReason = "busy" | "rate_limited" | "cap" | "disconnect" | "live_failed" | "user" | "error" | "cancelled";
 
 export interface Draft {
   kind: "crm_note" | "review_case" | "follow_up";
@@ -79,7 +79,7 @@ export type ServerEvent =
   | { type: "alert"; note: Note; unfixed_s: number }
   | { type: "ask_transcript"; text: string }
   | { type: "ask_done"; reason: "complete" | "timeout" | "empty" | "error" | "cancelled" }
-  | { type: "status"; state: "live" | "reconnecting" | "ended"; reason: string | null }
+  | { type: "status"; state: "live" | "reconnecting" | "ended"; reason: string | null; retry_after_min?: number }
   | { type: "summary"; summary: AfterCall; action?: { call_id: string; token: string } };
 
 export interface CloseInfo {

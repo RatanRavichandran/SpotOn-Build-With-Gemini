@@ -1,7 +1,8 @@
 import { startReplay, wavSource, type Replay } from "../audio/sources";
 import { el, fill, type View } from "../dom";
 import type { RouteContext } from "../router";
-import { backendUrl, CallSocket } from "../ws";
+import { backendProblem, backendUrl, CallSocket } from "../ws";
+import { pickNoteTurn } from "./turns";
 import type { CallInfo, Lang, Mode, Note, NoiseLevel, ServerEvent, Side } from "../types";
 import { loadCalls } from "./landing";
 
@@ -91,6 +92,7 @@ export function renderCall({ root, query }: RouteContext): View {
   let lastClosedRep: string | null = null;
   let lastRep: string | null = null;
   let t0 = 0;
+  let wentLive = false;
 
   const tickClock = () => (clock.textContent = mmss((Date.now() - t0) / 1000));
 
@@ -136,8 +138,8 @@ export function renderCall({ root, query }: RouteContext): View {
   const onNote = (note: Note, alerted = false) => {
     let entry = cards.get(note.id);
     if (!entry) {
-      // The note event has no turn id: tie it to the rep's latest closed turn (else the latest turn).
-      entry = { card: el("article", {}), turnId: lastClosedRep ?? lastRep };
+      // Tie the card to the turn its statement came from (falls back to the rep's latest turn).
+      entry = { card: el("article", {}), turnId: pickNoteTurn(note.turn_id, rows, lastClosedRep, lastRep) };
       cards.set(note.id, entry);
       empty.remove();
       notesCol.prepend(entry.card);
@@ -235,6 +237,7 @@ export function renderCall({ root, query }: RouteContext): View {
     } else if (ev.reason) {
       reconnecting.delete(ev.reason);
     } else if (!t0) {
+      wentLive = true;
       t0 = Date.now();
       timer = window.setInterval(tickClock, 1000);
     }
@@ -245,18 +248,27 @@ export function renderCall({ root, query }: RouteContext): View {
 
   // ---- connect and play ----
   const callId = crypto.randomUUID();
-  socket = new CallSocket(backendUrl(callId));
-  socket.on("transcript", onEvent);
-  socket.on("turn_closed", onEvent);
-  socket.on("note", onEvent);
-  socket.on("note_update", onEvent);
-  socket.on("alert", onEvent);
-  socket.on("status", onEvent);
-  socket.on("summary", onEvent);
-  socket.on("close", (ev) => {
-    const msg = ev.code === 1008
-      ? "The server refused this page's origin. Check ALLOWED_ORIGIN on the backend."
-      : "Could not reach (or lost) the Spot On server.";
+  const url = backendUrl(callId);
+  const problem = backendProblem(url, location.protocol);
+  if (problem) {
+    showEnded(problem, null);
+    return { dispose: () => void (ended = true) };
+  }
+  try {
+    socket = new CallSocket(url);
+  } catch (e) {
+    showEnded(`Could not open the connection: ${e instanceof Error ? e.message : String(e)}`, null);
+    return { dispose: () => void (ended = true) };
+  }
+  const sock = socket;
+  for (const type of ["transcript", "turn_closed", "note", "note_update", "alert", "status", "summary"] as const) {
+    sock.on(type, onEvent);
+  }
+  sock.on("close", (ev) => {
+    // Browsers report a rejected handshake (wrong ALLOWED_ORIGIN, server down) as 1006, not 1008.
+    const msg = ev.code === 1008 || !wentLive
+      ? "Could not connect to the Spot On server. Check that VITE_BACKEND_URL is right and that the backend's ALLOWED_ORIGIN is this site's origin."
+      : "Lost the connection to the Spot On server.";
     showEnded(msg, null);
   });
 
@@ -273,7 +285,7 @@ export function renderCall({ root, query }: RouteContext): View {
     if (!entry || !scriptId) throw new Error(`Unknown call script "${scriptId}"`);
     const base = `/calls/${scriptId}`;
     const [rep, customer] = await Promise.all([wavSource(ctx, `${base}/rep.wav`), wavSource(ctx, `${base}/customer.wav`)]);
-    await socket!.opened();
+    await sock.opened();
     if (ctx.state !== "running") {
       // Opened by URL (no click on this page yet): browsers keep audio suspended until a gesture.
       startOverlay.classList.remove("hidden");
@@ -281,8 +293,8 @@ export function renderCall({ root, query }: RouteContext): View {
       startOverlay.classList.add("hidden");
       await ctx.resume();
     }
-    socket!.start({ type: "start", mode: "replay", script_id: scriptId, customer_id: customerId, lang, noise });
-    replay = startReplay(ctx, [{ channel: 0, clip: rep }, { channel: 1, clip: customer }], (ch, pcm) => socket!.sendAudio(ch, pcm));
+    sock.start({ type: "start", mode: "replay", script_id: scriptId, customer_id: customerId, lang, noise });
+    replay = startReplay(ctx, [{ channel: 0, clip: rep }, { channel: 1, clip: customer }], (ch, pcm) => sock.sendAudio(ch, pcm));
     await replay.done;
     if (!ended) {
       banner.className = "banner info";

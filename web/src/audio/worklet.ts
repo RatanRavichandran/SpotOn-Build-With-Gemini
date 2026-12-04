@@ -37,7 +37,10 @@ export class Resampler {
   }
 }
 
-/** Any input rate in, 640-sample Int16 frames at 16 kHz out. */
+/**
+ * Any input rate in, 640-sample Int16 frames at 16 kHz out. A trailing partial frame (under 40 ms)
+ * stays pending and is discarded when the framer is dropped; a mic stream must not rely on it.
+ */
 export class PcmFramer {
   private readonly resampler: Resampler;
   private pending: number[] = [];

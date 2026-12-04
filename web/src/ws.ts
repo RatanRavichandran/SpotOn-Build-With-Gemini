@@ -9,10 +9,23 @@ export function encodeAudioFrame(channel: Channel, pcm: Int16Array): ArrayBuffer
   return buf;
 }
 
+/** Why the configured URL cannot work from this page, or null if it looks usable. */
+export function backendProblem(url: string, pageProtocol: string): string | null {
+  if (!/^wss?:\/\/[^/]/.test(url)) return "VITE_BACKEND_URL is missing or invalid: set it to ws://host or wss://host.";
+  if (pageProtocol === "https:" && url.startsWith("ws:")) {
+    return "This page is served over https, so the browser blocks a ws:// backend. Use a wss:// URL in VITE_BACKEND_URL.";
+  }
+  return null;
+}
+
 export function backendUrl(callId: string): string {
   const base = (import.meta.env.VITE_BACKEND_URL ?? "").replace(/\/+$/, "");
   return `${base}/ws/call/${callId}`;
 }
+
+const OPEN = 1; // WebSocket.OPEN
+/** Audio frames are dropped (never queued) while this many bytes are waiting to be sent. */
+export const MAX_BUFFERED_BYTES = 256 * 1024;
 
 type Handler<T extends SocketEvent["type"]> = (ev: Extract<SocketEvent, { type: T }>) => void;
 
@@ -20,8 +33,8 @@ export class CallSocket {
   private readonly ws: WebSocket;
   private readonly handlers = new Map<string, Array<(ev: never) => void>>();
 
-  constructor(url: string) {
-    this.ws = new WebSocket(url);
+  constructor(url: string, open: (url: string) => WebSocket = (u) => new WebSocket(u)) {
+    this.ws = open(url);
     this.ws.binaryType = "arraybuffer";
     this.ws.onmessage = (m) => {
       if (typeof m.data !== "string") return; // ask-mode audio (byte 0 = 3) arrives in Task 12
@@ -43,7 +56,7 @@ export class CallSocket {
 
   /** Resolves once the socket is open; rejects if it closes first. */
   opened(): Promise<void> {
-    if (this.ws.readyState === WebSocket.OPEN) return Promise.resolve();
+    if (this.ws.readyState === OPEN) return Promise.resolve();
     return new Promise((resolve, reject) => {
       this.ws.addEventListener("open", () => resolve(), { once: true });
       this.ws.addEventListener("close", () => reject(new Error("socket closed before opening")), { once: true });
@@ -55,11 +68,14 @@ export class CallSocket {
   }
 
   send(msg: object): void {
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+    if (this.ws.readyState === OPEN) this.ws.send(JSON.stringify(msg));
   }
 
-  sendAudio(channel: Channel, pcm: Int16Array): void {
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(encodeAudioFrame(channel, pcm));
+  /** Returns false when the frame was dropped because the socket is backed up or not open. */
+  sendAudio(channel: Channel, pcm: Int16Array): boolean {
+    if (this.ws.readyState !== OPEN || this.ws.bufferedAmount > MAX_BUFFERED_BYTES) return false;
+    this.ws.send(encodeAudioFrame(channel, pcm));
+    return true;
   }
 
   close(): void {

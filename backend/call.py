@@ -369,8 +369,11 @@ class CallSession:
                            fixed_ids=fixed_ids if row["action"] == "fixed" else None)
         for ev in events:
             if ev["type"] == "note":
-                self._decider.notes[ev["note"]["id"]].timings = dict(timings)
+                stored = self._decider.notes[ev["note"]["id"]]
+                stored.timings = dict(timings)
+                stored.turn_id = stmt.turn_id  # later alerts reuse the stored note
                 ev["note"]["timings"] = dict(timings)
+                ev["note"]["turn_id"] = stmt.turn_id
             self._emit(ev)
 
     # ------------------------------------------------------------------ helpers

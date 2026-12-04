@@ -63,6 +63,7 @@ class Note(BaseModel):
     created_at: float
     # keys: turn_closed, spotted, checked, pushed (epoch seconds); filled by CallSession
     timings: dict[str, float] = {}
+    turn_id: str | None = None  # the turn the checked statement came from; set by CallSession
 
 
 class Draft(BaseModel):

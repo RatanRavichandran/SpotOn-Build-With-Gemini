@@ -428,6 +428,20 @@ async def test_incomplete_turn_is_joined_with_the_next():
     # the browser already has the held words under rep-t-001: the merged turn adds only new words
     finals = [(e["turn_id"], e["text"]) for e in h.events("transcript") if e["final"]]
     assert finals == [("rep-t-001", "The Nova X 5G is"), ("rep-t-002", "39,999")]
+    # the note points at the merged turn (the one the statement came from)
+    assert h.events("note")[0]["note"]["turn_id"] == "rep-t-002"
+
+
+async def test_note_and_alert_carry_the_statement_turn_id():
+    h = Harness()
+    await h.start()
+    h.live.say("rep", "Nova X 5G is 39,999")
+    await until(lambda: h.events("note"))
+    assert h.events("note")[0]["note"]["turn_id"] == "rep-t-001"
+    h.clock.t += settings.alert_s
+    await until(lambda: h.events("alert"))
+    await h.stop()
+    assert h.events("alert")[0]["note"]["turn_id"] == "rep-t-001"
 
 
 # ------------------------------------------------------------- fix round 1: reconnect ceiling

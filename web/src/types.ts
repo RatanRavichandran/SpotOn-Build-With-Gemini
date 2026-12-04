@@ -50,6 +50,7 @@ export interface Note {
   latency_ms: number;
   created_at: number;
   timings: Record<string, number>;
+  turn_id?: string | null;
 }
 
 /** Reasons the server gives when a call ends (status.state === "ended"). */

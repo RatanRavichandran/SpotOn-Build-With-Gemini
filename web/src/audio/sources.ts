@@ -1,8 +1,7 @@
 import type { Channel } from "../types";
-import { FRAME_SAMPLES, PcmFramer, TARGET_RATE } from "./worklet";
+import { dueCount } from "./pacing";
+import { PcmFramer } from "./worklet";
 import workletUrl from "./worklet.ts?worker&url";
-
-export const FRAME_S = FRAME_SAMPLES / TARGET_RATE; // 0.04
 
 export interface WavClip {
   buffer: AudioBuffer; // decoded at the AudioContext rate, for the speakers
@@ -25,7 +24,8 @@ export interface Replay {
 /**
  * Plays both clips to the speakers through one AudioContext and sends each as its own channel.
  * Frame n of a clip is due at startAt + n * 40 ms on the AudioContext clock; the timer only
- * wakes up to send whatever is due, so timer jitter never accumulates into drift.
+ * wakes up to send whatever is due (at most MAX_CATCHUP_FRAMES per tick, so a stalled background
+ * tab does not burst), so timer jitter never accumulates into drift.
  */
 export function startReplay(
   ctx: AudioContext,
@@ -49,9 +49,8 @@ export function startReplay(
   const tick = () => {
     const now = ctx.currentTime;
     clips.forEach(({ channel, clip }, i) => {
-      while (next[i] < clip.frames.length && startAt + next[i] * FRAME_S <= now) {
-        onFrame(channel, clip.frames[next[i]++]);
-      }
+      const n = dueCount(next[i], clip.frames.length, startAt, now);
+      for (let k = 0; k < n; k++) onFrame(channel, clip.frames[next[i]++]);
     });
     if (now >= endAt) finish();
     else timer = window.setTimeout(tick, 10);

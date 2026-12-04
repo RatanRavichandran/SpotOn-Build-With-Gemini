@@ -66,8 +66,11 @@ class Note(BaseModel):
     turn_id: str | None = None  # the turn the checked statement came from; set by CallSession
 
 
+DraftKind = Literal["crm_note", "review_case", "follow_up"]
+
+
 class Draft(BaseModel):
-    kind: Literal["crm_note", "review_case", "follow_up"]
+    kind: DraftKind
     title: str
     body: str
     status: str = "pending"

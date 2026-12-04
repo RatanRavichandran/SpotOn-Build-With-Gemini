@@ -80,7 +80,7 @@ export type ServerEvent =
   | { type: "ask_transcript"; text: string }
   | { type: "ask_done"; reason: "complete" | "timeout" | "empty" | "error" | "cancelled" }
   | { type: "status"; state: "live" | "reconnecting" | "ended"; reason: string | null }
-  | { type: "summary"; summary: AfterCall };
+  | { type: "summary"; summary: AfterCall; action?: { call_id: string; token: string } };
 
 export interface CloseInfo {
   type: "close";

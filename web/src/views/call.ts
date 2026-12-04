@@ -4,12 +4,13 @@ import {
 } from "../audio/sources";
 import { el, fill, type View } from "../dom";
 import type { RouteContext } from "../router";
-import { backendProblem, backendUrl, CallSocket } from "../ws";
+import { actionUrl, backendProblem, backendUrl, CallSocket } from "../ws";
 import { createAlertPanel } from "./alert-panel";
 import { advance, currentView, initTalk, parseScript, type TalkEffect, type TalkEvent, type TalkScript, type TalkState } from "./talk-steps";
 import { pickNoteTurn } from "./turns";
 import type { CallInfo, Lang, Mode, Note, NoiseLevel, ServerEvent, Side } from "../types";
 import { loadCalls } from "./landing";
+import { renderSummary } from "./summary";
 
 const END_MESSAGES: Record<string, string> = {
   user: "The call was ended.",
@@ -97,6 +98,7 @@ export function renderCall({ root, query }: RouteContext): View {
   let ask: AskTurn | undefined;
   let askInput: "space" | number | null = null; // the gesture can outlast the provider session
   const askListeners = new AbortController();
+  const approvalRequests = new AbortController();
   let clipPlay: Replay | undefined;
   let clipId = 0;
   const callId = crypto.randomUUID();
@@ -111,6 +113,7 @@ export function renderCall({ root, query }: RouteContext): View {
   const empty = el("p", { class: "muted empty" }, "Notes appear here when Spot On catches something.");
   notesCol.append(empty);
   const banner = el("div", { class: "banner hidden", role: "alert" });
+  const summaryStatus = el("p", { class: "hidden", role: "status" });
   const holdBtn = el("button", {
     type: "button", class: "btn hold-ask", disabled: true,
     title: "Hold this button or the Space bar to ask", "aria-keyshortcuts": "Space", "aria-pressed": "false",
@@ -140,6 +143,7 @@ export function renderCall({ root, query }: RouteContext): View {
     el("main", { class: "call" },
       el("header", { class: "call-head" }, title, clock, liveDot, chip),
       banner,
+      summaryStatus,
       hintBar,
       scriptPanel,
       el("div", { class: "cols" },
@@ -448,8 +452,23 @@ export function renderCall({ root, query }: RouteContext): View {
       case "status":
         onStatus(ev);
         break;
-      case "summary":
-        break; // the after-call screen (Task 13) takes this over
+      case "summary": {
+        const action = ev.action;
+        const view = renderSummary(ev.summary, action ? async (kind, body) => {
+          const response = await fetch(actionUrl(action.call_id, kind), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${action.token}` },
+            body: JSON.stringify({ body }),
+            signal: approvalRequests.signal,
+          });
+          if (!response.ok) throw new Error("Draft was not saved");
+        } : undefined);
+        root.replaceChildren(view);
+        const heading = view.querySelector("h1")!;
+        heading.tabIndex = -1;
+        heading.focus();
+        break;
+      }
     }
   };
 
@@ -485,6 +504,10 @@ export function renderCall({ root, query }: RouteContext): View {
   const onStatus = (ev: Extract<ServerEvent, { type: "status" }>) => {
     if (ev.state === "ended") {
       showEnded(END_MESSAGES[ev.reason ?? ""] ?? `The call ended (${ev.reason ?? "unknown reason"}).`, ev.reason);
+      if (ev.reason !== "busy") {
+        summaryStatus.className = "muted";
+        summaryStatus.textContent = "Preparing the call summary…";
+      }
       return;
     }
     if (ending || ended) return;
@@ -601,6 +624,7 @@ export function renderCall({ root, query }: RouteContext): View {
     sock.on("ask_audio", ({ pcm }) => { if (socket === sock) onAskAudio(pcm); });
     sock.on("close", (ev) => {
       if (socket !== sock) return;
+      if (ended && summaryStatus.textContent) summaryStatus.textContent = "The call summary is unavailable.";
       // Browsers report a rejected handshake (wrong ALLOWED_ORIGIN, server down) as 1006, not 1008.
       const msg = ev.code === 1008 || !wentLive
         ? "Could not connect to the Spot On server. Check that VITE_BACKEND_URL is right and that the backend's ALLOWED_ORIGIN is this site's origin."
@@ -816,6 +840,7 @@ export function renderCall({ root, query }: RouteContext): View {
   return {
     dispose() {
       ended = true;
+      approvalRequests.abort();
       askListeners.abort();
       window.clearInterval(timer);
       alertPanel.dispose();

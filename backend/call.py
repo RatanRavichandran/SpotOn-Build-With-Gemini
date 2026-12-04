@@ -15,8 +15,12 @@ from functools import partial
 from typing import Any, Protocol
 
 from agents.checker.agent import CallContext
+from agents.checker.store import DataStore
+from backend.actions import issue_actions
+from backend.after_call_client import AFTER_CALL_TIMEOUT_S, fallback_summary, with_logged_counts
 from backend.ask import AskSession
 from backend.live_session import LiveFatalError, LiveTranscriber
+from backend.log import PUBLIC_SOURCES, CallRecord
 from backend.models import AfterCall, CheckResult, Turn
 from backend.turns import TurnGrouper
 from config.settings import settings as default_settings
@@ -114,7 +118,8 @@ class CallDeps:
     decider_factory: Callable[[Callable[[], float]], Any]  # clock -> Decider
     live_factory: Callable[[str], Callable]  # side -> connect(model=, config=) async CM
     logger: CallLoggerProtocol = field(default_factory=NullLogger)
-    after_call: Callable[[str], Awaitable[AfterCall | None]] | None = None  # Task 13 hook
+    after_call: Callable[[str], Awaitable[AfterCall | None]] | None = None
+    action_store: DataStore | None = None
     settings: Any = field(default_factory=lambda: default_settings)
     vocab: list[str] = field(default_factory=list)
     hub: ManagerHub = field(default_factory=ManagerHub)
@@ -124,10 +129,12 @@ class CallSession:
     def __init__(self, call_id: str, start_msg: dict,
                  send_json: Callable[[dict], Awaitable[None]],
                  send_bytes: Callable[[bytes], Awaitable[None]], deps: CallDeps, *,
+                 record_id: str | None = None,
                  clock: Callable[[], float] = time.time,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
                  poll_s: float = 0.05, tick_s: float = 0.25):
         self.call_id = call_id
+        self.record_id = record_id or call_id
         self.start_msg = start_msg
         self.send_json = send_json
         self.send_bytes = send_bytes  # only private Ask audio (channel 3) uses it
@@ -178,7 +185,7 @@ class CallSession:
         if self._ended:
             return
         self._t0 = self.clock()
-        self._safe_log("start_call", self.call_id, self.start_msg)
+        self._safe_log("start_call", self.start_msg)
         self._emit({"type": "status", "state": "live", "reason": None})
         failed = False
         try:
@@ -208,11 +215,12 @@ class CallSession:
             return
         self._ended = True
         try:
-            await self._shutdown(reason)
+            deadline = asyncio.get_running_loop().time() + AFTER_CALL_TIMEOUT_S
+            await self._shutdown(reason, deadline)
         finally:
             self._end_done.set()
 
-    async def _shutdown(self, reason: str) -> None:
+    async def _shutdown(self, reason: str, deadline: float) -> None:
         try:
             closing = asyncio.gather(*(tr.close() for tr in self._transcribers.values()),
                                      return_exceptions=True)
@@ -228,20 +236,43 @@ class CallSession:
                 await asyncio.wait(others)
         finally:
             duration = self.clock() - self._t0 if self._t0 is not None else 0.0
-            self._safe_log("finish_call", self.call_id, ended_by=reason, duration_s=duration)
+            record = self._safe_log("finish_call", ended_by=reason, duration_s=duration)
         while not self._outbox.empty():  # events queued before the sender was cancelled
             await self._safe_send(self._outbox.get_nowait())
         await self._safe_send({"type": "status", "state": "ended", "reason": reason})
-        if self.deps.after_call is not None:
+        if self.deps.after_call is not None or self.deps.action_store is not None:
+            await self._send_summary(record, deadline, reason)
+
+    async def _send_summary(self, record: CallRecord | None, deadline: float, reason: str) -> None:
+        summary = fallback_summary(record)
+        action_store = self.deps.action_store if reason != "disconnect" else None
+        # Reserve time for issuing approval capabilities and sending the result within the call budget.
+        send_by = deadline - 0.05
+        agent_by = send_by - (1.0 if action_store is not None else 0.0)
+        loop = asyncio.get_running_loop()
+        if (self.deps.after_call is not None and loop.time() < agent_by
+                and (record is None or record.source in PUBLIC_SOURCES)
+                and self.start_msg.get("mode") not in ("talk", "live")):
             try:
-                summary = await self.deps.after_call(self.call_id)
-            except Exception:
-                log.exception("after-call failed for %s", self.call_id)
-                summary = None
-            if summary is not None:
-                ev = {"type": "summary", "summary": summary.model_dump(by_alias=True)}
-                self.deps.hub.publish(self.call_id, ev)
-                await self._safe_send(ev)
+                async with asyncio.timeout_at(agent_by):
+                    wait_for_call = getattr(self.deps.logger, "wait_for_call", None)
+                    if wait_for_call is not None:
+                        await wait_for_call(self.record_id)
+                    proposed = await self.deps.after_call(self.record_id)
+                if proposed is not None:
+                    summary = with_logged_counts(proposed, summary) if record is not None else proposed
+            except Exception as error:
+                log.warning("after-call fallback for %s (%s)", self.record_id, type(error).__name__)
+        ev = {"type": "summary", "summary": summary.model_dump(by_alias=True)}
+        self.deps.hub.publish(self.call_id, ev)
+        if action_store is not None and summary.drafts and loop.time() < send_by:
+            try:
+                async with asyncio.timeout_at(send_by):
+                    action = await asyncio.to_thread(issue_actions, action_store, self.record_id, summary)
+                ev = {**ev, "action": action}
+            except Exception as error:
+                log.warning("after-call approvals unavailable for %s (%s)", self.record_id, type(error).__name__)
+        await self._safe_send(ev)
 
     # ------------------------------------------------------------------ inputs
     async def on_audio(self, channel: int, pcm: bytes) -> None:
@@ -384,7 +415,7 @@ class CallSession:
             try:
                 for ev in self._decider.tick():
                     if ev["type"] == "alert":
-                        self._safe_log("log_alert", self.call_id, ev["note"]["id"])
+                        self._safe_log("log_alert", ev["note"]["id"])
                     self._emit(ev)
             except Exception:
                 log.exception("decider tick failed in call %s", self.call_id)
@@ -412,7 +443,7 @@ class CallSession:
             self._closed_at.pop(turn.id, None)
             return
         self.history.append(turn)
-        self._safe_log("log_turn", self.call_id, turn)
+        self._safe_log("log_turn", turn)
         t_closed = self._closed_at.pop(turn.id, t_spotted)
         for stmt in res.statements:
             pid = stmt.details.get("product_id")
@@ -446,7 +477,7 @@ class CallSession:
         if any(ev["type"] == "note" for ev in events):
             timings["pushed"] = self.clock()  # stamped before logging so the row carries it
         for row in rows:
-            self._safe_log("log_check", self.call_id, result, row["action"],
+            self._safe_log("log_check", result, row["action"],
                            row["latency_ms"], row["note_color"], stage_ms=dict(timings),
                            fixed_ids=fixed_ids if row["action"] == "fixed" else None)
         for ev in events:
@@ -485,8 +516,8 @@ class CallSession:
         except Exception as e:  # socket already gone: the call still finishes cleanly
             log.debug("send failed for %s (%s)", self.call_id, type(e).__name__)
 
-    def _safe_log(self, method: str, *args, **kwargs) -> None:
+    def _safe_log(self, method: str, *args, **kwargs) -> Any:
         try:
-            getattr(self.deps.logger, method)(*args, **kwargs)
+            return getattr(self.deps.logger, method)(self.record_id, *args, **kwargs)
         except Exception:
             log.exception("logger.%s failed for %s", method, self.call_id)

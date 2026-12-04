@@ -26,6 +26,11 @@ export function backendUrl(callId: string): string {
   return `${backendBase()}/ws/call/${callId}`;
 }
 
+export function actionUrl(callId: string, kind: string): string {
+  const httpBase = backendBase().replace(/^ws/, "http");
+  return `${httpBase}/api/actions/${encodeURIComponent(callId)}/${encodeURIComponent(kind)}`;
+}
+
 /** The manager socket: receives only alert, note_update and summary; may send only mark_seen. */
 export function managerUrl(callId: string): string {
   return `${backendBase()}/ws/manager/${encodeURIComponent(callId)}`;

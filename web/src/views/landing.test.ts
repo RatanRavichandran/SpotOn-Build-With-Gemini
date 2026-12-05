@@ -52,3 +52,27 @@ it("shows the doors as Material cards, without the old folder-tab shapes", () =>
   }
   expect(root.querySelector(".start-hero h1 em.hy-s")!.textContent).toBe("speaks up");
 });
+
+it("explains the live flow in a Powered by Gemini section, as text with no images or logos", () => {
+  const root = document.createElement("div");
+  renderLanding({ root, params: {}, query: new URLSearchParams() });
+  const section = root.querySelector<HTMLElement>("section#how-it-works")!;
+  expect(section).not.toBeNull();
+  expect(section.querySelector("h2")!.textContent).toBe("Powered by Gemini");
+  const diagram = section.querySelector('[role="img"]')!;
+  expect(diagram.getAttribute("aria-label")).toMatch(/Gemini Live/);
+  for (const stage of ["Browser", "Gemini Live", "Spotter", "Checker", "Decide", "Note or manager alert",
+    "After-call agent", "Call-analyst agent", "Agent Engine", "Gemini Enterprise"]) {
+    expect(diagram.textContent, stage).toContain(stage);
+  }
+  expect(section.querySelectorAll(".pg-captions li")).toHaveLength(3);
+  expect(section.querySelector("img, image, use")).toBeNull();
+  expect(section.textContent).not.toMatch(/gemini-\d|flash/i); // model ids stay in settings
+});
+
+it("keeps the section to the start page", () => {
+  const root = document.createElement("div");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+  renderLanding({ root, params: {}, query: new URLSearchParams("step=watch") });
+  expect(root.querySelector("#how-it-works")).toBeNull();
+});

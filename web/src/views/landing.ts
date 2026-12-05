@@ -345,11 +345,46 @@ export function renderLanding({ root, query }: RouteContext): void {
         el("div", { class: "field-row say" }, el("span", { class: "k" }, "THE REP SAID"), el("span", { class: "v" }, "₹39,999")),
         el("div", { class: "field-row" }, el("span", { class: "k" }, "THE STORE PRICE"), el("span", { class: "v" }, "₹42,999")),
         el("div", { class: "source" }, "Source: products · Nova X 5G (an invented example)"))),
-    stage));
+    stage,
+    step === "choose" ? poweredByGemini() : null));
 
   if (step === "watch") watchStep();
   else if (step === "talk") talkStep();
   else chooseStep();
+}
+
+/**
+ * "Powered by Gemini": the live flow as a token-coloured diagram. Built from HTML boxes (not an SVG) so it wraps and
+ * stays readable at phone width. Every claim here is in the README; product names are text only, no logos.
+ */
+function poweredByGemini(): HTMLElement {
+  const box = (name: string, note: string, cls = "") =>
+    el("li", { class: `pg-box${cls ? ` ${cls}` : ""}` }, el("strong", {}, name), el("span", {}, note));
+  const lane = (label: string, ...boxes: HTMLElement[]) =>
+    el("div", { class: "pg-lane" }, el("span", { class: "pg-lane-label" }, label), el("ol", { class: "pg-steps" }, ...boxes));
+  return el("section", { id: "how-it-works", class: "powered", "aria-labelledby": "how-it-works-title" },
+    el("p", { class: "hy-eyebrow" }, "How it works"),
+    el("h2", { class: "step-title", id: "how-it-works-title" }, "Powered by Gemini"),
+    el("div", {
+      class: "pg-flow", role: "img",
+      "aria-label": "During the call: the browser streams both sides to two Gemini Live sessions; a spotter, a checker and plain-code decide turn each claim into a note or a manager alert. After the call: an after-call agent and a call-analyst agent run on Agent Engine, and the call analyst is registered in Gemini Enterprise.",
+    },
+      lane("During the call",
+        box("Browser", "rep screen and manager panel"),
+        box("Gemini Live", "two sessions, rep and customer", "accent"),
+        box("Spotter", "finds the claims in a turn"),
+        box("Checker", "looks them up in the store's data"),
+        box("Decide", "plain code: quiet, yellow or red"),
+        box("Note or manager alert", "on screen in seconds", "result")),
+      lane("After the call",
+        box("After-call agent", "summary and three drafts"),
+        box("Call-analyst agent", "read-only questions over all calls"),
+        box("Agent Engine", "where both agents run", "accent"),
+        box("Gemini Enterprise", "the call analyst is registered there", "result"))),
+    el("ol", { class: "pg-captions" },
+      el("li", {}, "Two Gemini Live sessions transcribe the rep and the customer as they speak."),
+      el("li", {}, "A spotter picks out each claim, a checker checks it against the store's own data, and plain code decides: stay quiet, show a note, or alert a manager if a serious mistake is not fixed within 20 seconds."),
+      el("li", {}, "After the call, agents on Agent Engine write the summary and drafts and answer questions about all calls; the call analyst is also registered in Gemini Enterprise.")));
 }
 
 const HEADPHONES_HINT = "Wear headphones so the customer's voice is not picked up by your microphone. Audio is not stored; the transcript is kept for the after-call summary.";

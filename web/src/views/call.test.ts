@@ -9,7 +9,7 @@ vi.mock("../audio/capture", { spy: true });
 import { liveCaptureSupport, micSupport } from "../audio/capture";
 
 const ws = vi.hoisted(() => ({
-  on: vi.fn(), opened: vi.fn(), start: vi.fn(), send: vi.fn(), close: vi.fn(), sendAudio: vi.fn(),
+  on: vi.fn(), opened: vi.fn(), start: vi.fn(), send: vi.fn(), close: vi.fn(), sendAudio: vi.fn(), sendRepText: vi.fn(),
 }));
 vi.mock("../ws", () => ({
   backendUrl: () => "wss://example.test",
@@ -17,7 +17,7 @@ vi.mock("../ws", () => ({
   CallSocket: vi.fn(function () { return ws; }),
 }));
 
-function setup(mode: "talk" | "live") {
+function setup(mode: "talk" | "live" | "kb") {
   vi.mocked(micSupport).mockReturnValue({ ok: true });
   vi.mocked(liveCaptureSupport).mockReturnValue({ ok: true });
   const closeAudio = vi.fn();
@@ -29,7 +29,7 @@ function setup(mode: "talk" | "live") {
     async close() { closeAudio(); this.state = "closed"; }
   });
   const root = document.createElement("div");
-  const view = renderCall({ root, params: {}, query: new URLSearchParams({ mode }) });
+  const view = renderCall({ root, params: {}, query: new URLSearchParams(mode === "kb" ? { mode, doc: "sample-x" } : { mode }) });
   return { root, view, closeAudio, addModule, start: () => root.querySelector<HTMLButtonElement>(".setup-actions button")!.click() };
 }
 
@@ -507,3 +507,40 @@ async function refused(extra: object): Promise<HTMLElement> {
   ws.on.mock.calls.find(([type]) => type === "status")![1]({ type: "status", state: "ended", ...extra });
   return root;
 }
+
+async function startKb() {
+  vi.mocked(micSource).mockResolvedValue({ stop: vi.fn() });
+  ws.opened.mockResolvedValue(undefined);
+  const s = setup("kb");
+  s.start();
+  await vi.waitFor(() => expect(ws.start).toHaveBeenCalled());
+  return s;
+}
+
+it("renders no typed rep box when the flag is off", async () => {
+  vi.stubEnv("VITE_ENABLE_TYPED_REP", "");
+  const { root, view } = await startKb();
+  try {
+    expect(root.querySelector('[data-testid="typed-rep"]')).toBeNull();
+  } finally {
+    view.dispose?.();
+  }
+});
+
+it("sends typed rep text, clears the input and ignores empty input when the flag is on", async () => {
+  vi.stubEnv("VITE_ENABLE_TYPED_REP", "true");
+  const { root, view } = await startKb();
+  try {
+    const form = root.querySelector<HTMLFormElement>('[data-testid="typed-rep"]')!;
+    const input = form.querySelector<HTMLInputElement>("input")!;
+    input.value = "It costs 9,990.";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(ws.sendRepText).toHaveBeenCalledWith("It costs 9,990.");
+    expect(input.value).toBe("");
+    input.value = "   ";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(ws.sendRepText).toHaveBeenCalledOnce();
+  } finally {
+    view.dispose?.();
+  }
+});

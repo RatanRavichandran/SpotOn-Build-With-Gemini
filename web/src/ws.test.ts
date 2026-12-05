@@ -48,3 +48,12 @@ describe("backendProblem", () => {
     expect(backendProblem("ws://api.example.com/ws/call/1", "https:")).toMatch(/wss/);
   });
 });
+
+describe("CallSocket.sendRepText", () => {
+  it("sends a rep_text control message as JSON", () => {
+    const sent: unknown[] = [];
+    const ws = { readyState: 1, bufferedAmount: 0, send: (d: unknown) => sent.push(d), close() {} } as unknown as WebSocket;
+    new CallSocket("ws://x", () => ws).sendRepText("hi");
+    expect(sent.map((d) => JSON.parse(d as string))).toEqual([{ type: "rep_text", text: "hi" }]);
+  });
+});

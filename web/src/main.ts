@@ -1,4 +1,6 @@
+import "./hearthly/hearthly.css";
 import "./styles.css";
+import sprite from "./hearthly/sprite.svg?raw";
 import { el } from "./dom";
 import { captureJudgeToken } from "./judge";
 import { startRouter } from "./router";
@@ -11,8 +13,30 @@ import { renderResults } from "./views/results";
 
 captureJudgeToken(); // before routing, so the token never stays in the address bar
 
+// Hearthly (hearthly@1.0.0): the shared icon sprite and the page shell around every view.
+document.body.classList.add("hy");
+document.body.insertAdjacentHTML("afterbegin", sprite);
+const app = document.getElementById("app")!;
+const view = el("div", { class: "view" });
+const link = (href: string, label: string) => el("a", { class: "hy-link", href, "data-link": true }, label);
+const nav = el("nav", { class: "hy-nav", "aria-label": "Main" }, link("/", "Start"), link("/ask", "Ask the analyst"), link("/results", "Results"));
+const logo = el("a", { class: "hy-logo", href: "/", "data-link": true });
+logo.innerHTML = '<svg aria-hidden="true"><use href="#hy-s-logo"/></svg>Spot On';
+const header = el("header", { class: "hy-hdr shell-hdr" }, el("div", { class: "hy-wrap hy-hdr__in" }, logo, nav));
+const footer = el("footer", { class: "shell-foot" }, el("div", { class: "hy-wrap" },
+  el("p", {}, "Spot On is a hackathon prototype built with Gemini. All store data, customers and calls are invented."),
+  el("p", { class: "small" }, "The call analyst is also registered in Gemini Enterprise.")));
+app.append(header, view, footer);
+const mark = () => {
+  document.body.dataset.route = location.pathname === "/" ? "start" : location.pathname.split("/")[1];
+  nav.querySelectorAll("a").forEach((a) => {
+    if (a.getAttribute("href") === location.pathname) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+};
+
 startRouter(
-  document.getElementById("app")!,
+  view,
   [
     { pattern: "/", render: renderLanding },
     { pattern: "/call", render: renderCall },
@@ -27,4 +51,5 @@ startRouter(
         el("p", {}, el("a", { href: "/", "data-link": true }, "Back to the start"))),
     );
   },
+  mark,
 );

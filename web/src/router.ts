@@ -19,11 +19,12 @@ function match(pattern: string, path: string): Record<string, string> | null {
   return params;
 }
 
-export function startRouter(root: HTMLElement, routes: Route[], notFound: Route["render"]): void {
+export function startRouter(root: HTMLElement, routes: Route[], notFound: Route["render"], onRender?: () => void): void {
   let current: View | void;
   const render = () => {
     current?.dispose?.();
     root.replaceChildren();
+    onRender?.();
     const query = new URLSearchParams(location.search);
     for (const r of routes) {
       const params = match(r.pattern, location.pathname);

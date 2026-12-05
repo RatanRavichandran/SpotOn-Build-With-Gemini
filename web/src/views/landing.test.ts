@@ -8,7 +8,7 @@ it("puts the chosen store-floor noise level into the Play links", async () => {
   const calls = [{ id: "demo-en", title: "Demo", lang: "en", customer_id: "CUS-001", kind: "demo" }];
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => calls }));
   const root = document.createElement("div");
-  renderLanding({ root, params: {}, query: new URLSearchParams() });
+  renderLanding({ root, params: {}, query: new URLSearchParams("step=watch") });
   await vi.waitFor(() => expect(root.querySelector(".call-list a")).not.toBeNull());
   const noise = (link: Element | null) => new URL(link!.getAttribute("href")!, "http://x").searchParams.get("noise");
   expect(noise(root.querySelector(".call-list a"))).toBe("off");
@@ -21,4 +21,22 @@ it("puts the chosen store-floor noise level into the Play links", async () => {
   expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "true"]);
   buttons[1].click();
   expect(noise(root.querySelector(".call-list a"))).toBe("busy");
+});
+
+it("opens on a choice of two doors and a quick demo link", () => {
+  const root = document.createElement("div");
+  renderLanding({ root, params: {}, query: new URLSearchParams() });
+  const doors = [...root.querySelectorAll<HTMLAnchorElement>(".door")].map((a) => a.getAttribute("href"));
+  expect(doors).toEqual(["/?step=watch", "/?step=talk"]);
+  const quick = [...root.querySelectorAll<HTMLAnchorElement>(".quick a")].map((a) => a.getAttribute("href")!);
+  expect(quick[0]).toContain("script=demo-en");
+});
+
+it("walks the talk path: topic, then a go card with the start link", () => {
+  const root = document.createElement("div");
+  renderLanding({ root, params: {}, query: new URLSearchParams("step=talk") });
+  root.querySelector<HTMLButtonElement>(".start-panel .btn.primary")!.click();
+  const go = root.querySelector<HTMLAnchorElement>(".go-card a.btn.primary")!;
+  expect(go.getAttribute("href")).toContain("mode=talk");
+  expect(root.querySelector(".go-blurb")!.textContent).toContain("Nova X");
 });

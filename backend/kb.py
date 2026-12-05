@@ -245,15 +245,28 @@ Return JSON with:
   a rep on a call would state as fact (prices, limits, waiting periods, deadlines, eligibility)
 - vocab: up to 30 product, plan, tier and benefit names and codes exactly as written, for a speech
   recogniser
-- questions: 8 to 12 questions a real customer would ask on a phone call about this document,
-  covering prices, limits, eligibility, deadlines, exclusions and conditions. Each has `question`
-  (natural spoken English, one sentence), `page` (the page the answer is on, an integer), `answer`
-  (the correct reply a rep would give, one or two plain sentences, using only what the document
-  says; if the customer's assumption is wrong, say so and give the correct fact) and `quote`
-  (the exact words from the document, copied character for character, that support the answer,
-  under 200 characters, from one line or sentence).
-  About a third should carry a wrong assumption the rep could wrongly confirm
-  ("so that covers everything, right?"). Never put the answer in the question."""
+- situations: 2 or 3 short notes (max 240 characters each) on why someone would phone about this
+  document, in a caller's own shorthand, each ONE coherent problem or plan (not a list of topics)
+  with a timeline and a detail the document's rules turn on, e.g. "screen cracked last week, bought
+  online about five weeks ago, not sure the warranty covers it". Keep each short, like a note on a
+  call slip (about 160 characters), never "wants to know about A, B and C". Not a question and not
+  the answer. Each situation should lead naturally to several of the questions below.
+- questions: 8 to 12 things a caller in those situations wants to find out, said the way people
+  really talk on the phone: casual, first person, about their own case, sometimes with a bit of
+  backstory ("I bought the 14 inch one about three weeks ago and..."), contractions, no document
+  headings or form-field wording ("What is the maximum supported..." is wrong). Mix in:
+  * combined conditions (two rules at once: a plan and a date, an amount and a status);
+  * exceptions and fine print (what is not covered, who does not qualify, when a fee is not waived);
+  * what happens after a deadline or limit is passed (one day late, over the cap, after the window);
+  * about a third with a planted wrong assumption the rep could wrongly confirm, stated as if the
+    caller believes it ("my mate said it's free if I cancel within the month, so I'm fine, yeah?").
+  Only a few plain look-up questions. Vary how they open and end; do not end them all with "right?".
+  Each has `question` (one or two spoken sentences), `page` (the
+  page the answer is on, an integer), `answer` (the correct reply a rep would give, one or two plain
+  sentences, using only what the document says; if the caller's assumption is wrong, say so and
+  give the correct fact) and `quote` (the exact words from the document, copied character for
+  character, that support the answer, under 200 characters, from one line or sentence; pick a
+  question whose key fact one such quote supports). Never put the answer in the question."""
 
 
 class GenaiProfiler:
@@ -274,6 +287,7 @@ class GenaiProfiler:
                     "title": {"type": "string"}, "business": {"type": "string"},
                     "domain_prompt": {"type": "string"},
                     "vocab": {"type": "array", "items": {"type": "string"}},
+                    "situations": {"type": "array", "items": {"type": "string"}},
                     "questions": {"type": "array", "items": {
                         "type": "object",
                         "properties": {"question": {"type": "string"}, "page": {"type": "integer"},
@@ -315,6 +329,8 @@ def clean_profile(raw: dict, n_pages: int, pages: list[str] | None = None) -> tu
         return v.strip()[:n] if isinstance(v, str) else ""
 
     vocab = [text(v, 60) for v in raw.get("vocab", []) if isinstance(v, str)]
+    situations = raw.get("situations")
+    situations = [text(s, 240) for s in situations if isinstance(s, str)] if isinstance(situations, list) else []
     questions = []
     for q in raw.get("questions", []):
         if not isinstance(q, dict) or not text(q.get("question"), 240):
@@ -325,7 +341,8 @@ def clean_profile(raw: dict, n_pages: int, pages: list[str] | None = None) -> tu
         questions.append({"question": text(q["question"], 240), "page": page, "answer": answer})
     profile = {"title": text(raw.get("title"), 80), "business": text(raw.get("business"), 60),
                "domain_prompt": text(raw.get("domain_prompt"), 240),
-               "vocab": [v for v in vocab if v][:30]}
+               "vocab": [v for v in vocab if v][:30],
+               "situations": [s for s in situations if s][:3]}  # older stored banks have none: read with .get
     return profile, questions[:MAX_QUESTIONS]
 
 

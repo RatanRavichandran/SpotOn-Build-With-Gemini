@@ -57,6 +57,7 @@ class FakeProfiler:
         self.raw = raw or {
             "title": "Test Guide", "business": "Acme Health", "domain_prompt": "A health insurer.",
             "vocab": ["Cove", "Sprout"],
+            "situations": ["bought the Cove plan nine days ago, now wants out and the refund"],
             "questions": [
                 {"question": "What is the Cove premium?", "page": 3,  # wrong page: found on 1
                  "answer": "The Cove premium is Rs. 9,990.", "quote": "premium of Rs. 9,990"},

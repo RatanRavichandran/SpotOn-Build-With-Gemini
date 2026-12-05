@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 from fastapi.testclient import TestClient
+from google.genai import types
 
 from backend.call import CallDeps
 from backend.customer import Customer
@@ -134,6 +135,11 @@ def test_a_document_call_checks_with_the_document_and_the_ai_customer_speaks(a, 
         cfg = a.live.connects[-1][2]
         assert "What is the Cove premium?" in cfg.system_instruction and "Acme Health" in cfg.system_instruction
         assert UNIQUE not in str(cfg.system_instruction)  # the customer never sees the document text
+        # a one-word answer ("Yeah.") must be heard and accepted, not asked for again
+        assert "NEXT question" in str(cfg.system_instruction)
+        vad = cfg.realtime_input_config.automatic_activity_detection
+        assert vad.start_of_speech_sensitivity == types.StartSensitivity.START_SENSITIVITY_HIGH
+        assert vad.prefix_padding_ms == 300
         cust.inbox.put_nowait(model_audio_msg())
         cust.inbox.put_nowait(_out("What is the Cove premium?"))
         cust.inbox.put_nowait(complete_msg())

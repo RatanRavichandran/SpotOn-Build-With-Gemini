@@ -31,6 +31,9 @@ Your questions, in this order (skip or reword one if the rep has already covered
 How the call goes:
 - Start by saying hello and asking the first question. Ask ONE question at a time, in plain spoken
   words, then stop and listen.
+- A short answer such as "yeah", "yes", "no", "okay" or a number IS an answer: accept it, react in a
+  few words and go on to the NEXT question. Never ask the rep to repeat or rephrase, and never ask the
+  same question twice; if you really heard nothing at all, wait quietly.
 - React to the rep's answer in a few words, like a real caller ("okay", "hmm, I thought it was
   different"), and ask a short follow-up only if the answer was unclear. Then move to the next question.
 - Where a question holds a wrong assumption, keep it: it is how the rep gets tested. Never correct
@@ -66,7 +69,12 @@ class Customer:
         config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
             output_audio_transcription=types.AudioTranscriptionConfig(),
-            system_instruction=self._system)
+            system_instruction=self._system,
+            # one-word answers ("Yeah.") are short: catch the start of speech and do not clip it
+            realtime_input_config=types.RealtimeInputConfig(
+                automatic_activity_detection=types.AutomaticActivityDetection(
+                    start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
+                    prefix_padding_ms=300, silence_duration_ms=700)))
         try:
             async with connect(model=self.settings.live_model, config=config) as session:
                 self._session = session

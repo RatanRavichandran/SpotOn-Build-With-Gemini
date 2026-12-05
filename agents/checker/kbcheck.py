@@ -41,6 +41,45 @@ def quote_is_supported(sources, passages: list[dict]) -> bool:
     return False
 
 
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_PAGE_REF = re.compile(r"\b(?:pages?|p)\.?\s*\d+(?:\s*(?:,|and|-)\s*\d+)*", re.I)
+
+
+def _numbers(text: str) -> set[str]:
+    """The numbers written in a text, digit groups joined ("1,04,990" -> "104990")."""
+    return {re.sub(r"[.,](?=\d{2,3}\b)", "", n).rstrip(".,") for n in _NUMBER.findall(text or "")}
+
+
+def misread_numbers(right_fact: str | None, statement: str, sources, passages: list[dict]) -> list[str]:
+    """Numbers right_fact gives that none of the quoted sources holds but another part of the
+    passages does: the value came from a different row, column or sentence than the one quoted
+    (live: the quote was the row `TC-S15 | 24 months | 12 months | ...` and right_fact said 18
+    months, the row above it). Page references and numbers the statement itself says (a model
+    name such as "Serynd 15", the customer's own amount) are not checked; a number found nowhere
+    in the passages (a fee worked out from a rate) is not checked either."""
+    if not right_fact:
+        return []
+    quoted: set[str] = set()
+    for s in sources:
+        quoted |= _numbers(s.value if hasattr(s, "value") else str(s.get("value", "")))
+    in_passages: set[str] = set()
+    for p in passages:
+        in_passages |= _numbers(p.get("text", ""))
+    claimed = _numbers(_PAGE_REF.sub(" ", right_fact)) - _numbers(statement)
+    return sorted(n for n in claimed if n not in quoted and n in in_passages)
+
+
+
+def restates_the_claim(right_fact: str | None, statement: str) -> bool:
+    """right_fact gives exactly the numbers the statement gave (page references aside): a WRONG
+    verdict that "corrects" 24 months to 24 months (live: the fast model, with some document
+    profiles, said WRONG for a correct warranty period and right_fact repeated it)."""
+    if not right_fact:
+        return False
+    said = _numbers(statement)
+    return bool(said) and _numbers(_PAGE_REF.sub(" ", right_fact)) == said
+
+
 # Added to the checker's instructions only for a statement the spotter marked non_answer: in the
 # instructions of every check it made ordinary correct claims come back WRONG (live A/B, Dec 2026).
 NON_ANSWER_RULE = """   NON-ANSWERS: this statement has non_answer = true and its text reads
@@ -111,7 +150,9 @@ How to decide:
    Tables: a table row is written `cell | cell | cell` and the column names are on the nearest
    `Columns:` line above it. A value belongs to the column at its position, so read each row
    against those names and never take a value from another row or column. If the row you need is
-   not among the passages, or its cell is empty, the result is CANT_TELL. When a fact comes from
+   not among the passages, or its cell is empty, the result is CANT_TELL. Find the row by its
+   product, plan or code first, then compare the statement with the cell of that same row: the
+   rows above and below it are other products. When a fact comes from
    a table, quote the whole row exactly as written (its cells separated by ` | `, even if that is
    longer than 25 words) and name the column in `field`. Never join a column name from the
    `Columns:` line (or a card, plan or product name from the header row) with a cell in a quote:

@@ -273,3 +273,46 @@ def test_document_pack_keeps_wrong_prices_on_two_products_apart(clock):
     # a claim with no topic still keeps products apart
     assert [e["type"] for e in d.on_result(_doc_price("Neralith 14", topic=None), 0.0)] == ["note"]
     assert [e["type"] for e in d.on_result(_doc_price("Orelven 14", topic=None), 0.0)] == ["note"]
+
+
+def _quoted(c, quote):
+    from backend.models import Source
+    return c.model_copy(update={"sources": [Source(**{"from": "document", "record": "p4", "field": "q", "value": quote})]})
+
+
+def test_document_call_correct_claim_on_another_topic_does_not_fix_a_note(clock):
+    # review: a red note on warranty claim conditions turned green when the rep then said something
+    # correct about the return window of the same product (fix matched type and product only)
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    red = d.on_result(_quoted(_doc_policy("warranty claim conditions", "WRONG"),
+                              "A valid invoice and matching serial number are required."), 0.0)[0]["note"]
+    assert red["color"] == "red"
+    ok = _quoted(_doc_policy("return window", "CORRECT"), "TC-S15 / TC-S16 | 14 calendar days | 8%")
+    assert d.on_result(ok, 5.0) == []
+    assert d.notes[red["id"]].status == "open" and d.log_rows[-1]["action"] == "quiet"
+
+
+def test_document_call_correct_claim_on_the_same_topic_fixes_the_note(clock):
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    red = d.on_result(_doc_policy("Hardware warranty", "WRONG"), 0.0)[0]["note"]
+    assert d.on_result(_doc_policy("hardware  warranty", "CORRECT"), 5.0) == [
+        {"type": "note_update", "note_id": red["id"], "status": "fixed"}]
+
+
+def test_document_call_same_passage_fixes_even_when_the_topic_is_worded_differently(clock):
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    row = "TC-S15 | 24 months | 12 months | Pickup and return"
+    red = d.on_result(_quoted(_doc_policy("warranty", "WRONG"), row), 0.0)[0]["note"]
+    fixed = d.on_result(_quoted(_doc_policy("hardware warranty period", "CORRECT"), row), 5.0)
+    assert fixed == [{"type": "note_update", "note_id": red["id"], "status": "fixed"}]
+
+
+def test_document_call_same_topic_on_another_product_fixes_nothing(clock):
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    d.on_result(_doc_policy("hardware warranty", "WRONG"), 0.0)
+    other = chk(type_="POLICY", result="CORRECT", details={"product_id": "Serynd 16", "topic": "hardware warranty"})
+    assert d.on_result(other, 5.0) == []

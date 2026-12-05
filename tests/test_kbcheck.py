@@ -201,3 +201,88 @@ def test_a_yes_or_no_non_answer_keeps_the_whole_question():
     rule = _doc_instruction(non_answer=True)
     assert "The answer to whether <question> is:" in rule and "plain yes or no" in rule
     assert "never makes the result CORRECT" in rule
+
+
+ROWS = [{"text": "Columns: Model code | Laptop hardware warranty | Battery warranty\n"
+                 "TC-O15 | 18 months | 12 months\nTC-S15 | 24 months | 12 months\nSee page 4."}]
+
+
+def test_misread_numbers_finds_a_value_from_the_row_next_to_the_quoted_one():
+    from agents.checker.kbcheck import misread_numbers
+    quote = [{"value": "TC-S15 | 24 months | 12 months"}]
+    said = "The hardware warranty for the Serynd 15 is 24 months."
+    assert misread_numbers("The Serynd 15 warranty is 18 months (page 4).", said, quote, ROWS) == ["18"]
+    # the quoted row's own value, page references and numbers the statement says are fine
+    assert misread_numbers("The Serynd 15 battery warranty is 12 months (page 4).", said, quote, ROWS) == []
+    assert misread_numbers("It is 24 months (pages 4 and 5).", said, quote, ROWS) == []
+    # a number the passages do not hold at all (worked out from a rate) is not a misread
+    assert misread_numbers("The fee is Rs. 320 (page 4).", said, quote, ROWS) == []
+    assert misread_numbers(None, said, quote, ROWS) == []
+
+
+def test_misread_numbers_joins_digit_groups():
+    from agents.checker.kbcheck import misread_numbers
+    rows = [{"text": "Serynd 16 TC-S16 | 1,04,990\nSerynd 15 TC-S15 | 82,990"}]
+    quote = [{"value": "Serynd 16 TC-S16 | 1,04,990"}]
+    assert misread_numbers("It costs Rs. 104990.", "The Serynd 16 costs 90,000.", quote, rows) == []
+    assert misread_numbers("It costs Rs. 82,990.", "The Serynd 16 costs 90,000.", quote, rows) == ["82990"]
+
+
+def test_a_right_fact_from_another_row_than_the_quote_is_sent_back(monkeypatch):
+    # live flake: the quote was the Serynd 15 row (24 months) and right_fact said 18 months, read
+    # from the row above, so a correct "24 months" became a red note
+    kb, pack, checker = setup()
+    calls = []
+
+    async def fake(msg, config):
+        calls.append(msg)
+        if len(calls) == 1:  # Rs. 7,490 is on page 1 (another plan), not in the quoted sentence
+            return reply("WRONG", "The refund is the premium less a fixed Rs. 250 fee",
+                         right_fact="The fee is Rs. 7,490 (page 2)")
+        return reply("CORRECT", "The refund is the premium less a fixed Rs. 250 fee", right_fact=None,
+                     say_this=None)
+
+    monkeypatch.setattr(checker, "_hedged", fake)
+    res = run(checker.check(stmt("The cancellation fee is Rs. 250"), CallContext(None, None, "en", kb=kb, pack=pack)))
+    assert len(calls) == 2 and "7490" in calls[1] and "another row" in calls[1]
+    assert res.result == "CORRECT"
+
+
+def test_a_right_fact_that_matches_its_quote_is_kept(monkeypatch):
+    kb, pack, checker = setup()
+
+    async def fake(msg, config):
+        return reply("WRONG", "The refund is the premium less a fixed Rs. 250 fee")
+
+    monkeypatch.setattr(checker, "_hedged", fake)
+    res = run(checker.check(stmt(), CallContext(None, None, "en", kb=kb, pack=pack)))
+    assert res.result == "WRONG" and res.right_fact == "The fee is Rs. 250 (page 2)"
+
+
+def test_restates_the_claim():
+    from agents.checker.kbcheck import restates_the_claim
+    said = "The hardware warranty period for the Serynd 15 is 24 months."
+    assert restates_the_claim("The Serynd 15 (TC-S15) warranty is 24 months (page 4).", said)
+    assert not restates_the_claim("The Serynd 15 warranty is 18 months (page 4).", said)
+    assert not restates_the_claim("The fee is Rs. 0 (page 2).", 'The fee is: "quite high"')
+    assert not restates_the_claim(None, said)
+
+
+def test_a_wrong_that_repeats_the_claimed_value_is_asked_once_more(monkeypatch):
+    kb, pack, checker = setup()
+    calls = []
+
+    async def fake(msg, config):
+        calls.append(msg)
+        return reply("WRONG", "The refund is the premium less a fixed Rs. 250 fee",
+                     right_fact="The fee is Rs. 250 (page 2)")
+
+    monkeypatch.setattr(checker, "_hedged", fake)
+    res = run(checker.check(stmt("The cancellation fee is Rs. 250"), CallContext(None, None, "en", kb=kb, pack=pack)))
+    # asked once more; the second WRONG is kept (it may rest on something other than the number)
+    assert len(calls) == 2 and "same numbers" in calls[1] and res.result == "WRONG"
+
+
+def test_the_row_rule_is_in_the_document_prompt():
+    text = build_document_instruction(load_pack("document"), "en", __import__("datetime").date(2026, 1, 1))
+    assert "rows above and below it are other products" in text

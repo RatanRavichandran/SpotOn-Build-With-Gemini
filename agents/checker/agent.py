@@ -20,7 +20,7 @@ from google.genai import types
 from pydantic import ValidationError
 
 from backend.models import CheckResult, Statement
-from agents.checker.kbcheck import build_document_instruction, kb_facts, quote_is_supported
+from agents.checker.kbcheck import build_document_instruction, kb_facts, misread_numbers, quote_is_supported, restates_the_claim
 from agents.checker.prefetch import fetch_facts
 from config.pack import Pack
 
@@ -314,6 +314,23 @@ class Checker:
                              "in right_fact and say_this, or CANT_TELL")
         if merged.result != "CANT_TELL" and not quote_is_supported(merged.sources, facts["passages"]):
             raise ValueError("every source must quote text copied exactly from one of the passages")
+        if (feedback is None and merged.result in ("WRONG", "AGAINST_RULES")
+                and restates_the_claim(merged.right_fact, stmt.text)):
+            # asked once: a WRONG can rest on something other than the number, so a second
+            # reply that still says WRONG is kept
+            raise ValueError(
+                "right_fact gives the same numbers as the statement. Compare the statement with the "
+                "row or sentence you quote once more: if it states the same value the result is "
+                "CORRECT; if something else differs, say in right_fact what the document says instead")
+        if merged.result in ("PARTLY_RIGHT", "WRONG", "AGAINST_RULES"):
+            stray = misread_numbers(merged.right_fact, stmt.text, merged.sources, facts["passages"])
+            if stray:
+                raise ValueError(
+                    f"right_fact gives {', '.join(stray)}, which is not in any text you quoted but is "
+                    "elsewhere in the passages, so it was read from another row, column or sentence. "
+                    "Read the value from the row or sentence you quote (a table value from the column "
+                    "named for it on the `Columns:` line), compare the statement with that value again, "
+                    "and quote the text right_fact comes from")
         return json.dumps({**verdict, **echo}, ensure_ascii=False)
 
     # ------------------------------------------------------------------ ADK

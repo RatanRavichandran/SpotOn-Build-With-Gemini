@@ -92,12 +92,56 @@ async def test_a_429_is_retried_with_backoff_then_succeeds():
 
 async def test_a_non_quota_error_is_not_retried():
     gate = rc.ModelGate(sleep=Sleeps())
+    calls = 0
 
     async def call():
+        nonlocal calls
+        calls += 1
         raise ValueError("bad json")
 
     with pytest.raises(ValueError):
         await gate.call(call)
+    assert calls == 1
+
+
+class Coded(Exception):
+    """A google.genai APIError with an HTTP code other than 429 whose message mentions 429 or quota."""
+
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+async def test_an_error_with_another_code_is_not_retried_even_if_its_text_says_429_or_quota():
+    sleeps = Sleeps()
+    gate = rc.ModelGate(sleep=sleeps)
+    for err in (Coded(400, "request 4291 invalid"), Coded(403, "quota project not set"),
+                Coded(500, "internal error, see 429-xyz")):
+        calls = 0
+
+        async def call():
+            nonlocal calls
+            calls += 1
+            raise err
+        with pytest.raises(Coded):
+            await gate.call(call)
+        assert calls == 1
+    assert sleeps.calls == []
+
+
+async def test_a_persistent_429_makes_exactly_retries_plus_one_calls():
+    sleeps = Sleeps()
+    gate = rc.ModelGate(retries=3, sleep=sleeps)
+    calls = 0
+
+    async def call():
+        nonlocal calls
+        calls += 1
+        raise Quota()
+
+    with pytest.raises(Quota):
+        await gate.call(call)
+    assert calls == 4 and len(sleeps.calls) == 3
 
 
 async def test_the_gate_bounds_concurrent_model_calls():
@@ -142,9 +186,17 @@ async def test_a_persistent_429_ends_fail_with_a_quota_message(handlers):
 
 def test_quota_errors_are_recognised():
     assert rc.is_quota_error(Quota())
-    assert rc.is_quota_error(RuntimeError("RESOURCE_EXHAUSTED: Quota exceeded for aiplatform"))
+    assert rc.is_quota_error(Coded(429, "anything"))
+    assert rc.is_quota_error(RuntimeError("RESOURCE_EXHAUSTED: try later"))
+    assert rc.is_quota_error(RuntimeError("Quota exceeded for aiplatform.googleapis.com"))
     assert not rc.is_quota_error(TimeoutError())
     assert not rc.is_quota_error(ValueError("bad json"))
+    # a code decides: other codes are never quota, whatever the message says
+    assert not rc.is_quota_error(Coded(400, "RESOURCE_EXHAUSTED 429 Quota exceeded"))
+    assert not rc.is_quota_error(Coded(403, "the quota project is not set"))
+    # without a code, only the quota wordings count, not any "429" or "quota" in the text
+    assert not rc.is_quota_error(RuntimeError("request id 4291"))
+    assert not rc.is_quota_error(RuntimeError("set a quota project"))
 
 
 async def test_the_gated_models_proxy_routes_generate_and_embed_through_the_gate():
@@ -229,3 +281,103 @@ def test_the_summary_exits_zero_only_when_every_case_passed_every_time():
 def test_the_defaults_are_three_jobs_four_model_calls_one_repeat():
     args = rc.parse_args([])
     assert (args.jobs, args.model_concurrency, args.repeat) == (3, 4, 1)
+
+
+# ------------------------------------------------------------------ a case that raises
+async def test_a_case_that_raises_is_recorded_as_fail_and_the_run_goes_on(handlers, monkeypatch, capsys):
+    cases = [{"id": "boom", "doc": "d", "expect": "quiet"}, {"id": "fine", "doc": "d", "expect": "quiet"},
+             {"id": "quota", "doc": "d", "expect": "quiet"}]
+
+    async def fake_attempt(case, env, run=None, sleep=None):
+        if case["id"] == "boom":
+            raise RuntimeError("CallSession crashed")
+        if case["id"] == "quota":
+            raise Quota()  # e.g. an ingest that outlasted the gate's retries
+        return case, (True, "quiet", [])
+
+    async def fake_env(model_concurrency):
+        return {"gate": rc.ModelGate(sleep=Sleeps())}
+    monkeypatch.setattr(rc, "load_cases", lambda: cases)
+    monkeypatch.setattr(rc, "attempt_case", fake_attempt)
+    monkeypatch.setattr(rc, "build_env", fake_env)
+    monkeypatch.setattr(rc, "check_gate_used", lambda env: [])
+    code = await rc.main(["--repeat", "2"])
+    out = capsys.readouterr().out
+    assert code != 0
+    assert "FAIL boom [run 1]: expected quiet, got runner error: RuntimeError" in out
+    assert "CallSession crashed" in out
+    quota_line = next(line for line in out.splitlines() if line.startswith("FAIL quota [run 1]"))
+    assert "runner error" in quota_line and "(quota)" in quota_line
+    assert "PASS  2/2  fine" in out and "FAIL  0/2  boom" in out  # the summary was printed
+    assert "FAIL  0/2  quota" in out
+
+
+# ------------------------------------------------------------------ the gate is engaged
+class FakeModels:
+    def __init__(self):
+        self.calls = 0
+
+    async def generate_content(self, **kw):
+        self.calls += 1
+        return "gen"
+
+    async def embed_content(self, **kw):
+        self.calls += 1
+        return "emb"
+
+
+class FakeChecker:
+    def __init__(self):
+        self.models = {"fast": FakeModels(), "slow": FakeModels()}
+
+    def _get_models(self, kind):
+        return self.models[kind]
+
+    async def hedged(self, kind):  # as Checker._hedged reaches its models
+        return await self._get_models(kind).generate_content(model="m", contents="c")
+
+
+class FakeWithModels:
+    def __init__(self):
+        self._models = FakeModels()
+
+
+class FakeClient:
+    def __init__(self):
+        self.aio = type("Aio", (), {"models": FakeModels()})()
+
+
+async def test_gate_checker_routes_both_checker_models_through_the_gate():
+    gate = rc.ModelGate(sleep=Sleeps())
+    checker = rc.gate_checker(FakeChecker(), gate)
+    assert await checker.hedged("fast") == "gen" and await checker.hedged("slow") == "gen"
+    assert gate.used == {"checker": 2}
+
+
+async def test_engage_gate_wraps_every_model_handle_and_counts_its_use():
+    gate = rc.ModelGate(sleep=Sleeps())
+    client, embedder, profiler, checker = FakeClient(), FakeWithModels(), FakeWithModels(), FakeChecker()
+    client = rc.engage_gate(gate, client=client, embedder=embedder, profiler=profiler, checker=checker)
+    await client.aio.models.generate_content(model="m")
+    await embedder._models.embed_content(model="e")
+    await profiler._models.generate_content(model="p")
+    await checker.hedged("fast")
+    assert gate.used == {"spotter": 1, "embedder": 1, "profiler": 1, "checker": 1}
+
+
+def test_engage_gate_fails_loudly_when_a_handle_is_not_where_it_is_expected():
+    gate = rc.ModelGate(sleep=Sleeps())
+    with pytest.raises(RuntimeError, match="embedder"):
+        rc.engage_gate(gate, client=FakeClient(), embedder=object(), profiler=FakeWithModels(),
+                       checker=FakeChecker())
+    with pytest.raises(RuntimeError, match="checker"):
+        rc.engage_gate(gate, client=FakeClient(), embedder=FakeWithModels(), profiler=FakeWithModels(),
+                       checker=object())
+
+
+def test_a_run_whose_model_calls_bypassed_the_gate_is_flagged():
+    gate = rc.ModelGate(sleep=Sleeps())
+    gate.used.update({"spotter": 3, "embedder": 2, "profiler": 1})
+    assert rc.check_gate_used({"gate": gate, "checks": 0}) == []  # no check ran: none expected
+    missing = rc.check_gate_used({"gate": gate, "checks": 2})
+    assert missing == ["checker"]

@@ -16,14 +16,19 @@ Before calling it done (the gate: no case may flip), run everything three times:
 
 Cases run --jobs at a time (default 3); live model calls (spotter, checker, embeddings) are
 bounded to --model-concurrency at once (default 4) across all cases, and a call that hits the
-quota (429 / RESOURCE_EXHAUSTED) is retried with exponential backoff and jitter. Each sample PDF
-is ingested once per run and its in-memory knowledge base shared by every case on it.
+quota (429 / RESOURCE_EXHAUSTED) is retried with exponential backoff and jitter. A run whose
+spotter, checker, embedder or profiler calls did not go through that bound fails loudly. Note that
+the checker's own time limit (check_timeout_s, 7 s) includes time a check spends waiting for a
+model-call slot or backing off after a 429: under heavy contention a check can time out first,
+and the case is then run again. Each sample PDF is ingested once per run and its in-memory
+knowledge base shared by every case on it.
 
 -v shows, for every case, what the spotter made of each rep turn, the checker's verdict and the
 decider's action. An error in the call's own pipeline (for example the decider raising) fails the
 case it happened in and is shown, since it would otherwise look like a quiet reply. A model call
 that gave no answer (quota, timeout) makes the case run again; if it still has one after the last
-attempt the case fails and says whether quota was the cause.
+attempt the case fails and says whether quota was the cause. A case run that raises (an ingest
+that failed, a crashed session) is a FAIL ("runner error"), and the other runs go on.
 
 Prints one PASS or FAIL line per case run (with its seconds), then per case the passes across
 repeats ("3/3"; FLAKY if some but not all passed) and the total wall time. Exits non-zero if any
@@ -37,6 +42,7 @@ import random
 import re
 import sys
 import time
+import traceback
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -231,11 +237,13 @@ def uninstall_log_handlers() -> None:
 
 # ---------------------------------------------------------------------------- model calls
 def is_quota_error(e: BaseException) -> bool:
-    """A 429 from the model API (google.genai.errors.ClientError carries .code)."""
-    if getattr(e, "code", None) == 429:
-        return True
+    """A 429 from the model API. google.genai's APIError carries the HTTP code, and then the code
+    alone decides; only an error without one is judged by the quota wordings of its message."""
+    code = getattr(e, "code", None)
+    if isinstance(code, int):
+        return code == 429
     text = str(e)
-    return "RESOURCE_EXHAUSTED" in text or "429" in text or "quota" in text.lower()
+    return "RESOURCE_EXHAUSTED" in text or "Quota exceeded" in text
 
 
 def _backoff(base: float, attempt: int, cap: float) -> float:
@@ -253,6 +261,7 @@ class ModelGate:
                  cap_s: float = MODEL_BACKOFF_CAP_S, sleep=asyncio.sleep):
         self._slots = asyncio.Semaphore(max(1, limit))
         self.retries, self.base_s, self.cap_s, self.sleep = retries, base_s, cap_s, sleep
+        self.used: dict[str, int] = {}  # calls per caller (spotter, checker, ...): see check_gate_used
 
     async def call(self, fn, *args, **kwargs):
         for attempt in itertools.count():
@@ -271,15 +280,21 @@ class ModelGate:
 
 
 class GatedModels:
-    """A genai `client.aio.models` whose generate_content and embed_content go through the gate."""
+    """A genai `client.aio.models` whose generate_content and embed_content go through the gate,
+    counted under `label` in gate.used."""
 
-    def __init__(self, models, gate: ModelGate):
-        self._models, self._gate = models, gate
+    def __init__(self, models, gate: ModelGate, label: str = "model"):
+        self._models, self._gate, self.label = models, gate, label
+
+    def _count(self) -> None:
+        self._gate.used[self.label] = self._gate.used.get(self.label, 0) + 1
 
     async def generate_content(self, **kwargs):
+        self._count()
         return await self._gate.call(self._models.generate_content, **kwargs)
 
     async def embed_content(self, **kwargs):
+        self._count()
         return await self._gate.call(self._models.embed_content, **kwargs)
 
     def __getattr__(self, name):
@@ -291,7 +306,7 @@ class GatedClient:
 
     def __init__(self, client, gate: ModelGate):
         self._client = client  # keep it: a collected Client closes its HTTP session
-        self.aio = SimpleNamespace(models=GatedModels(client.aio.models, gate))
+        self.aio = SimpleNamespace(models=GatedModels(client.aio.models, gate, "spotter"))
 
     def __getattr__(self, name):
         return getattr(self._client, name)
@@ -304,10 +319,34 @@ def gate_checker(checker, gate: ModelGate):
 
     def get_models(kind: str):
         if kind not in gated:
-            gated[kind] = GatedModels(inner(kind), gate)
+            gated[kind] = GatedModels(inner(kind), gate, "checker")
         return gated[kind]
     checker._get_models = get_models
     return checker
+
+
+def engage_gate(gate: ModelGate, *, client, embedder, profiler, checker):
+    """Put every live model handle of the run behind the gate, and fail loudly if one is not where
+    the runner expects it (the bound would otherwise silently not apply). Returns the spotter's
+    gated client."""
+    for name, obj in (("embedder", embedder), ("profiler", profiler)):
+        if not hasattr(obj, "_models"):
+            raise RuntimeError(f"cannot gate the {name}: it has no _models handle")
+        obj._models = GatedModels(obj._models, gate, name)
+    if not callable(getattr(checker, "_get_models", None)):
+        raise RuntimeError("cannot gate the checker: it has no _get_models")
+    gate_checker(checker, gate)
+    if not hasattr(getattr(client, "aio", None), "models"):
+        raise RuntimeError("cannot gate the spotter: its client has no aio.models")
+    return GatedClient(client, gate)
+
+
+def check_gate_used(env: dict) -> list[str]:
+    """Callers that made no call through the gate although the run needed them: every run ingests
+    (embedder, profiler) and spots; the checker is expected once a check ran. Any name returned
+    means those calls bypassed the bound."""
+    want = ["spotter", "embedder", "profiler"] + (["checker"] if env.get("checks") else [])
+    return [w for w in want if not env["gate"].used.get(w)]
 
 
 class KBCache:
@@ -333,6 +372,7 @@ class Tracker:
 
     def __init__(self):
         self.spotted = 0
+        self.checks = 0
         self.busy = 0  # spots running plus checks not finished yet
         self.rows: list[str] = []
 
@@ -365,6 +405,7 @@ class Tracker:
             tools = inner.tools
 
             async def check(self, stmt, ctx):
+                tracker.checks += 1
                 try:
                     r = await inner.check(stmt, ctx)
                     if r.result == "CANT_TELL" and r.confidence == 0.0 and not r.sources and r.say_this is None:
@@ -462,6 +503,7 @@ async def run_case(case: dict, env: dict) -> tuple[bool, str, list[str]]:
     except TimeoutError:
         return False, "timed out", tracker.rows
     finally:
+        env["checks"] = env.get("checks", 0) + tracker.checks
         await session.end("user")
         await asyncio.gather(runner, return_exceptions=True)
 
@@ -528,14 +570,14 @@ async def build_env(model_concurrency: int = 4) -> dict:
 
     warm_up(settings)
     gate = ModelGate(limit=model_concurrency)
-    client = GatedClient(make_genai_client(settings), gate)
     embedder = GenaiEmbedder(make_genai_client(settings, location=settings.embed_location), settings)
-    embedder._models = GatedModels(embedder._models, gate)
     profiler = GenaiProfiler(make_genai_client(settings, location=settings.check_location), settings)
-    profiler._models = GatedModels(profiler._models, gate)
+    checker = Checker([], load_pack(settings.pack), settings, embedder=embedder)
+    client = engage_gate(gate, client=make_genai_client(settings), embedder=embedder,
+                         profiler=profiler, checker=checker)
     svc = KBService(MemoryStore(), embedder, profiler, settings, load_pack("document"))
-    checker = gate_checker(Checker([], load_pack(settings.pack), settings, embedder=embedder), gate)
     return {"settings": settings, "svc": svc, "kbs": KBCache(svc), "gate": gate, "checker": checker,
+            "checks": 0,
             "make_spotter": lambda pack, hint: Spotter(client, pack, settings, catalog_hint=hint)}
 
 
@@ -576,7 +618,12 @@ async def main(argv: list[str]) -> int:
     async def one(case: dict, n: int) -> None:
         async with slots:
             t0 = time.monotonic()
-            _, (ok, got, rows) = await attempt_case(case, env)
+            try:
+                _, (ok, got, rows) = await attempt_case(case, env)
+            except Exception as e:  # an ingest that failed, a crashed session: a FAIL, the run goes on
+                got = f"runner error: {type(e).__name__}: {str(e)[:160]}"
+                ok, got = False, got + (" (quota)" if is_quota_error(e) else "")
+                rows = ["    " + line for line in traceback.format_exc().splitlines()[-8:]]
             secs = time.monotonic() - t0
         results[case["id"]].append((ok, secs))
         expect = case["expect"] if isinstance(case["expect"], str) else "green_after"
@@ -590,6 +637,10 @@ async def main(argv: list[str]) -> int:
     await asyncio.gather(*(one(c, n) for n in range(1, repeat + 1) for c in cases))
     lines, code = summarize(results, repeat, time.monotonic() - started)
     print("\n".join(lines))
+    bypassed = check_gate_used(env)
+    if bypassed:  # those calls ran without the concurrency bound and quota backoff
+        print(f"--- model calls that did not go through the gate: {', '.join(bypassed)}")
+        code = code or 1
     stray = UNATTRIBUTED.errors + UNATTRIBUTED.no_answer + UNATTRIBUTED.quota_lines
     if stray:  # logged outside any case: cannot be pinned on one, so the run does not count
         print("--- logged outside any case:\n" + "\n".join(stray))

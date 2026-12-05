@@ -48,8 +48,6 @@ class Settings(BaseSettings):
     kb_ttl_hours: int = 24
 
     allowed_origin: str = ""
-    # Temporary test hook: lets a tester type the rep's line on a document call.
-    typed_rep_enabled: bool = Field(False, validation_alias=AliasChoices("TYPED_REP_ENABLED", "typed_rep_enabled"))
     # Shared secret of the test harness (scripts/replay.py --source test). Empty: nobody can set a source.
     # Secret for judge links (?judge=...): skips the per-client rate limit only. Empty = disabled.
     judge_token: str = Field("", validation_alias=AliasChoices("JUDGE_TOKEN", "judge_token"))

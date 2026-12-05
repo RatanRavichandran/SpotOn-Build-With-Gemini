@@ -313,6 +313,3 @@ ol.questions { margin: 6px 0 0 20px; }
 .start-panel .seg { justify-self: start; }
 .kb-samples .kb-samples { display: contents; }
 .kb-sample { align-items: flex-start; }
-
-.typed-rep { display: inline-flex; gap: 6px; }
-.typed-rep input { min-width: 220px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--muted); }

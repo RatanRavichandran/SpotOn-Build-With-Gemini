@@ -101,11 +101,6 @@ export class CallSocket {
     return true;
   }
 
-  /** Test hook: a typed line stands in for the rep's speech. */
-  sendRepText(text: string): void {
-    this.send({ type: "rep_text", text });
-  }
-
   /** Returns false when the frame was dropped because the socket is backed up or not open. */
   sendAudio(channel: Channel, pcm: Int16Array): boolean {
     if (this.ws.readyState !== OPEN || this.ws.bufferedAmount > MAX_BUFFERED_BYTES) return false;

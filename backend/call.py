@@ -370,12 +370,6 @@ class CallSession:
         elif kind == "mark_seen":
             for ev in self._decider.mark_seen(str(msg.get("note_id"))):
                 self._emit(ev)
-        elif kind == "rep_text":  # temporary test hook: a typed rep line on a document call
-            text = str(msg.get("text", "")).strip()
-            if self.settings.typed_rep_enabled and self._customer is not None and 0 < len(text) <= 500:
-                self._on_text("rep", text)
-                self._on_turn_complete("rep")
-                await self._customer.send_text(text)
         elif kind == "ask_start" and self._ask_task is None and not self._ask_held:
             self._start_ask()
         elif kind == "ask_end":

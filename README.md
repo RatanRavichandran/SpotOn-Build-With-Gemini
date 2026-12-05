@@ -91,6 +91,10 @@ For a local run, set `ALLOWED_ORIGIN=http://localhost:5173` for the backend. Dep
 
 Test calls and noise are rendered with Gemini TTS: `python scripts/tts_calls.py all` and `python scripts/make_noise.py`. The harness: `python scripts/replay.py --url wss://<host> --call all --noise off` (also `busy`, `very_busy`), then `python scripts/score.py runs/`.
 
+## Testing document calls
+
+`scripts/run_cases.py` runs the written rep replies in `tests/cases/answers.yaml` through a real document call (the real spotter, checker and decider; the rep's reply is fed in as if transcribed). It needs Google credentials, as in "Run it locally" (export `.env` first). While fixing something, run one pass of the cases you touched: `python scripts/run_cases.py --ids laptop_vague_price,bank_off_topic`. Before calling a change done, run the full gate, every case three times, where no case may flip: `python scripts/run_cases.py --repeat 3`. Cases run `--jobs 3` at a time by default. A typed rep input used during development was removed: the microphone is the only input on a call.
+
 ## Abuse limits
 
 - Per visitor: 20 calls per hour on the live deployment (`CALLS_PER_IP_HOUR`, code default 3), shared by all modes. At most 8 calls at once on the live deployment (`MAX_CONCURRENT`, code default 5), 5 minutes per call, and CORS and WebSocket origin restricted to the web app. `deploy/bootstrap.sh` tries to create a $60 budget alert; it skips that step if no billing account is found, so check with `gcloud billing budgets list`.

@@ -793,53 +793,6 @@ async def test_rep_speech_reserves_their_place_in_the_transcript_once_per_turn()
     assert held == [{"type": "transcript", "side": "rep", "turn_id": "rep-t-001", "text": "", "final": False}]
 
 
-# ----------------------------------------------------------------------------- typed rep input (test hook)
-class FakeTypedCustomer:
-    def __init__(self):
-        self.texts = []
-
-    async def send_text(self, text):
-        self.texts.append(text)
-
-
-def _typed_harness(flag=True, customer=True):
-    h = Harness(start_msg={**START, "mode": "live"})
-    h.session.settings = settings.model_copy(update={"typed_rep_enabled": flag})
-    h.session._customer = FakeTypedCustomer() if customer else None
-    return h
-
-
-def _drain(h):
-    out = []
-    while not h.session._outbox.empty():
-        out.append(h.session._outbox.get_nowait())
-    return out
-
-
-async def test_rep_text_feeds_transcript_and_customer():
-    h = _typed_harness()
-    await h.session.on_control({"type": "rep_text", "text": "  It costs 9,990. "})
-    finals = [e for e in _drain(h) if isinstance(e, dict) and e["type"] == "transcript"
-              and e["side"] == "rep" and e["final"]]
-    assert [e["text"] for e in finals] == ["It costs 9,990."]
-    assert h.session._turns.qsize() == 1 and h.session._turns.get_nowait().text == "It costs 9,990."
-    assert h.session._customer.texts == ["It costs 9,990."]
-
-
-@pytest.mark.parametrize("flag,text,customer", [
-    (False, "It costs 9,990.", True),
-    (True, "   ", True),
-    (True, "x" * 501, True),
-    (True, "It costs 9,990.", False),
-])
-async def test_rep_text_ignored(flag, text, customer):
-    h = _typed_harness(flag=flag, customer=customer)
-    await h.session.on_control({"type": "rep_text", "text": text})
-    assert _drain(h) == [] and h.session._turns.empty()
-    if customer:
-        assert h.session._customer.texts == []
-
-
 def test_a_document_calls_decider_uses_the_documents_statement_types():
     """The decider is built with the store pack; on a document call it must dedupe by the document
     pack's key fields (the claim's topic), or every POLICY note shares one key and a second note
@@ -863,3 +816,38 @@ def test_a_document_calls_decider_uses_the_documents_statement_types():
     assert session._decider.pack.statement_types["POLICY"].key_fields == ["product_id", "topic"]
     store = CallSession("c-store", START, nothing, nothing, deps)
     assert store._decider.pack is PACK
+
+
+async def test_rep_text_control_is_ignored(monkeypatch):
+    """The microphone is the only input: a typed rep line changes nothing, even with the old flag set."""
+    monkeypatch.setenv("TYPED_REP_ENABLED", "true")
+    cfg = type(settings)()
+
+    class FakeKB:
+        def pack_for(self, kb):
+            return load_pack("document")
+
+    class Doc:
+        profile: dict = {}
+
+    class Customer:
+        def __init__(self):
+            self.calls = []
+
+        def __getattr__(self, name):
+            def record(*a, **k):
+                self.calls.append(name)
+            return record
+
+    deps = CallDeps(spotter=FakeSpotter, spotter_for=lambda pack, hint: FakeSpotter(), checker=FakeChecker(),
+                    decider_factory=lambda clock: Decider(PACK, cfg, clock),
+                    live_factory=FakeLive(), settings=cfg, kb=FakeKB())
+
+    async def nothing(_):
+        pass
+
+    session = CallSession("c-doc", {"type": "start", "mode": "kb", "lang": "en"}, nothing, nothing, deps, kb=Doc())
+    session._customer = Customer()
+    await session.on_control({"type": "rep_text", "text": "hello"})
+    assert session._outbox.empty() and session._turns.empty()
+    assert session._customer.calls == []

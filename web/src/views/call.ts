@@ -156,20 +156,6 @@ export function renderCall({ root, query }: RouteContext): View {
   }
   const setupCard = el("div", { class: "setup-card" });
   const setupOverlay = el("div", { class: `overlay${interactive ? "" : " hidden"}` }, setupCard);
-  // Test hook (VITE_ENABLE_TYPED_REP): type the rep's line instead of speaking it. Removed with the hook.
-  const typedRep = import.meta.env.VITE_ENABLE_TYPED_REP === "true" && (mode === "talk" || mode === "kb")
-    ? el("form", { class: "typed-rep", "data-testid": "typed-rep" },
-        el("input", { type: "text", name: "rep_text", placeholder: "Type the rep's line", autocomplete: "off", "aria-label": "Typed rep line" }),
-        el("button", { type: "submit", class: "btn" }, "Send"))
-    : null;
-  typedRep?.addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const input = typedRep.querySelector("input")!;
-    const text = input.value.trim();
-    if (!text || !socket) return;
-    socket.sendRepText(text);
-    input.value = "";
-  });
   const managerLink = el("a", { class: "btn", href: `/manager/${callId}`, target: "_blank", rel: "noopener" }, "Open manager view");
   const alertPanel = createAlertPanel({
     variant: "slide",
@@ -190,7 +176,7 @@ export function renderCall({ root, query }: RouteContext): View {
         el("section", { class: "col" }, el("h2", {}, "Transcript"), transcript),
         el("section", { class: "col" }, el("h2", {}, "Notes"), notesCol)),
       askPanel,
-      el("footer", { class: "call-foot" }, el("span", { class: "foot-left" }, holdBtn, mode === "talk" ? skipBtn : null, typedRep, managerLink), endBtn),
+      el("footer", { class: "call-foot" }, el("span", { class: "foot-left" }, holdBtn, mode === "talk" ? skipBtn : null, managerLink), endBtn),
       alertPanel.element,
       startOverlay,
       setupOverlay),

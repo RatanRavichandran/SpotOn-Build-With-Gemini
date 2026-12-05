@@ -122,6 +122,15 @@ class Customer:
         except Exception as e:  # noqa: BLE001 - the receive loop notices a dead session
             log.debug("customer send failed (%s)", type(e).__name__)
 
+    async def send_text(self, text: str) -> None:
+        session = self._session
+        if session is None or self._closed or not text:
+            return
+        try:
+            await session.send_realtime_input(text=text)
+        except Exception as e:  # noqa: BLE001 - the receive loop notices a dead session
+            log.debug("customer send_text failed (%s)", type(e).__name__)
+
     async def close(self) -> None:
         self._closed = True
         session, self._session = self._session, None

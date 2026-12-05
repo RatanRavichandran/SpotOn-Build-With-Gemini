@@ -14,6 +14,7 @@ import { loadCalls } from "./landing";
 import { renderSummary } from "./summary";
 import { listSamples, storedUpload } from "../kb";
 import { qaDrawer } from "./kb-qa";
+import { statusIcon } from "./status-icon";
 
 const END_MESSAGES: Record<string, string> = {
   user: "The call was ended.",
@@ -459,6 +460,7 @@ export function renderCall({ root, query }: RouteContext): View {
     entry.card.className = `note ${note.color} ${note.status}${alerted ? " alerted" : ""}`;
     fill(entry.card,
       el("div", { class: "note-top" },
+        statusIcon(note.color),
         el("h3", {}, noteTitle(note)),
         el("span", { class: "latency", title: "From the end of the sentence to this note" }, `${(note.latency_ms / 1000).toFixed(1)} s`)),
       field("REP SAID", c.text),

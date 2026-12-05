@@ -507,3 +507,29 @@ async function refused(extra: object): Promise<HTMLElement> {
   ws.on.mock.calls.find(([type]) => type === "status")![1]({ type: "status", state: "ended", ...extra });
   return root;
 }
+
+it("leads each note card with a status icon matching its colour and keeps the title", async () => {
+  const { root, view, start } = setup("live");
+  liveTracks();
+  try {
+    start();
+    await vi.waitFor(() => expect(ws.start).toHaveBeenCalledOnce());
+    const noteEvent = ws.on.mock.calls.find(([type]) => type === "note")![1];
+    const make = (id: string, color: "red" | "yellow" | "green", result: string) => ({
+      id, seq: 1, color, status: "open", latency_ms: 1200, created_at: 0, timings: {},
+      check: { id, speaker: "rep", type: "PRICE", text: "It is 39,999", details: {}, result,
+        confidence: 0.9, seriousness: "HIGH", sources: [], right_fact: "It is 42,999.", say_this: null },
+    });
+    noteEvent({ type: "note", note: make("n-red", "red", "WRONG") });
+    noteEvent({ type: "note", note: make("n-yellow", "yellow", "CANT_TELL") });
+    noteEvent({ type: "note", note: make("n-green", "green", "PARTLY_RIGHT") });
+    const icon = (color: string) => root.querySelector(`.note.${color} .note-top svg.note-icon use`)?.getAttribute("href");
+    expect(icon("red")).toBe("#ico-status-error");
+    expect(icon("yellow")).toBe("#ico-status-warning");
+    expect(icon("green")).toBe("#ico-status-ok");
+    expect(root.querySelector(".note.red .note-top svg")!.getAttribute("aria-hidden")).toBe("true");
+    expect(root.querySelector(".note.red h3")!.textContent).toBe("Wrong price");
+  } finally {
+    view.dispose?.();
+  }
+});

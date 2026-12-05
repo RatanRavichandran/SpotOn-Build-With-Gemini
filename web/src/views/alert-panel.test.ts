@@ -64,3 +64,17 @@ describe("alert panel mark seen", () => {
     expect(panel.element.classList.contains("open")).toBe(true);
   });
 });
+
+it("leads the manager alert with the status icon for its note and keeps its heading", () => {
+  vi.useFakeTimers();
+  try {
+    const panel = createAlertPanel({ variant: "full", onMarkSeen: () => true });
+    panel.add(note, 20);
+    const svg = panel.element.querySelector(".alert-head svg.note-icon")!;
+    expect(svg.querySelector("use")!.getAttribute("href")).toBe("#ico-status-error");
+    expect(svg.getAttribute("aria-hidden")).toBe("true");
+    expect(panel.element.querySelector(".alert-head h2")!.textContent).toContain("Unfixed for");
+  } finally {
+    vi.useRealTimers();
+  }
+});

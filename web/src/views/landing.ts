@@ -8,6 +8,7 @@ import {
   type KbSample, type KbSummary, type KbUpload,
 } from "../kb";
 import { qaDrawer } from "./kb-qa";
+import { statusIcon } from "./status-icon";
 
 type Choice = { kind: "store" } | { kind: "sample"; doc: KbSample } | { kind: "upload"; doc: KbUpload };
 
@@ -340,7 +341,7 @@ export function renderLanding({ root, query }: RouteContext): void {
       el("h1", { class: "hy-h2" }, "The rep misquotes. Spot On ", el("em", { class: "hy-s" }, "speaks up"), " while the customer is still on the line."),
       el("p", { class: "hy-lead" }, "It listens to both sides of a retail call, checks each claim against the store's data, and stays quiet when the rep is right."),
       el("article", { class: "note red hero-note", "aria-label": "Example note" },
-        el("div", { class: "note-top" }, el("h3", {}, "Wrong price"), el("span", { class: "latency" }, "2.9 s")),
+        el("div", { class: "note-top" }, statusIcon("red"), el("h3", {}, "Wrong price"), el("span", { class: "latency" }, "2.9 s")),
         el("div", { class: "field-row say" }, el("span", { class: "k" }, "THE REP SAID"), el("span", { class: "v" }, "₹39,999")),
         el("div", { class: "field-row" }, el("span", { class: "k" }, "THE STORE PRICE"), el("span", { class: "v" }, "₹42,999")),
         el("div", { class: "source" }, "Source: products · Nova X 5G (an invented example)"))),

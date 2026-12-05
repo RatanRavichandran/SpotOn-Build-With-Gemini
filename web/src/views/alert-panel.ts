@@ -5,6 +5,7 @@ import {
   addAlert, applyUpdate, currentAlert, elapsedSince, markEnded, markSendResult, markSendTimeout, removeAlert,
   type AlertItem,
 } from "./alert-queue";
+import { statusIcon } from "./status-icon";
 
 const FIXED_SHOW_MS = 2500;
 /** How long Mark seen waits for the server's echo before offering a retry. */
@@ -94,6 +95,7 @@ export function createAlertPanel(opts: AlertPanelOptions): AlertPanel {
       : cur.send === "timeout" ? "Not confirmed — try again." : null;
     fill(element,
       el("div", { class: "alert-head" },
+        statusIcon(fixed ? "green" : cur.note.color),
         el("h2", {}, fixed ? "Fixed by the rep" : `Unfixed for ${cur.baseSeconds} s`),
         queue.length > 1 ? el("span", { class: "alert-badge", title: "Alerts waiting" }, `+${queue.length - 1} more`) : null),
       fixed ? null : el("div", { class: "alert-live" }, el("span", { class: "k" }, "UNFIXED FOR"), counter),

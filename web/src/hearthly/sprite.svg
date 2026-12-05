@@ -194,5 +194,8 @@
 
 <symbol id="hy-s-spark" viewBox="0 0 24 24"><path d="M12 2c.6 4.8 2.7 7.2 8 8-5.3.8-7.4 3.2-8 8-.6-4.8-2.7-7.2-8-8 5.3-.8 7.4-3.2 8-8z" fill="currentColor"/></symbol>
 <symbol id="hy-s-logo" viewBox="0 0 28 28"><rect width="28" height="28" rx="8" fill="#14130f"/><path d="M7 14.5 14 8.5l7 6V21H7z" fill="#f6f2ea"/><circle cx="14" cy="15.5" r="2.6" fill="#f2b544"/></symbol>
+<symbol id="ico-status-error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" style="stroke:var(--hy-bg,#fff)" stroke-width="2.2" stroke-linecap="round"/></symbol>
+<symbol id="ico-status-warning" viewBox="0 0 24 24"><path d="M12 2.5 22.5 21h-21z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 9.5v5" style="stroke:var(--hy-bg,#fff)" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.25" style="fill:var(--hy-bg,#fff)"/></symbol>
+<symbol id="ico-status-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M7.5 12.4l3 3 6-6.4" fill="none" style="stroke:var(--hy-bg,#fff)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </defs>
 </svg>

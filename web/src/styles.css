@@ -25,7 +25,7 @@ a { color: inherit; }
 .muted { color: var(--muted); }
 .small { font-size: 0.85rem; }
 .hidden { display: none !important; }
-:focus-visible { outline: 2px solid var(--hy-ember); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--hy-focus); outline-offset: 2px; }
 
 /* shell */
 .shell-hdr { position: sticky; top: 0; }
@@ -45,19 +45,23 @@ body[data-route="manager"] .shell-hdr, body[data-route="manager"] .shell-foot { 
 h1, h2, h3 { margin: 0; }
 
 /* buttons, chips, toggles */
-.btn { font: inherit; font-weight: 500; padding: 10px 20px; border-radius: var(--hy-r-pill); border: 0; box-shadow: inset 0 0 0 var(--hy-stroke) var(--hy-ink); background: transparent; color: var(--hy-ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 0.5em; transition: background var(--hy-dur) var(--hy-ease), color var(--hy-dur) var(--hy-ease), box-shadow var(--hy-dur) var(--hy-ease); }
-.btn:hover:not(:disabled):not(.disabled) { background: var(--hy-ink); color: var(--hy-bg); }
-.btn.primary { background: var(--hy-ink); color: var(--hy-bg); }
-.btn.primary:hover:not(:disabled):not(.disabled) { background: var(--hy-amber); color: var(--hy-ink); box-shadow: inset 0 0 0 var(--hy-stroke) var(--hy-amber); }
-.btn.danger { background: var(--hy-ember); color: #fff; box-shadow: none; }
-.btn.danger:hover:not(:disabled) { background: var(--red); color: #fff; }
+/* Material 3 buttons on the existing classes: .btn is outlined, .btn.primary filled, .btn.danger filled in the error
+   role, .btn.tonal tonal, .back a text button. Every one carries a state layer (::after) driven by --md-state. */
+.btn { position: relative; isolation: isolate; font: inherit; font-family: var(--md-font-display); font-size: var(--md-label); font-weight: 500; letter-spacing: 0.01em; min-height: 40px; padding: 10px 24px; border-radius: var(--md-r-full); border: 0; box-shadow: inset 0 0 0 var(--hy-stroke) var(--hy-outline); background: transparent; color: var(--hy-blue-text); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 0.5em; }
+.btn::after, .back::after, .seg button::after, .qa-question::after, .kb-sample::after, .door::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: currentColor; opacity: var(--md-state, 0); pointer-events: none; transition: opacity 0.15s linear; }
+.btn:hover, .back:hover, .seg button:hover, .qa-question:hover, .kb-sample:hover, .door:hover { --md-state: var(--md-state-hover); }
+.btn:focus-visible, .back:focus-visible, .seg button:focus-visible, .qa-question:focus-visible, .kb-sample:has(input:focus-visible), .door:focus-visible { --md-state: var(--md-state-focus); }
+.btn:active, .back:active, .seg button:active, .qa-question:active, .kb-sample:active, .door:active { --md-state: var(--md-state-press); }
+.btn.primary { background: var(--hy-primary); color: var(--hy-on-primary); box-shadow: none; }
+.btn.danger { background: var(--hy-danger); color: var(--hy-on-danger); box-shadow: none; }
+.btn.tonal { background: var(--hy-blue-tint); color: var(--hy-ink); box-shadow: none; }
 .btn.big { font-size: 1.1rem; padding: 14px 28px; }
 .btn.small { padding: 6px 14px; }
 .btn:disabled, .btn.disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
 .btn.disabled { pointer-events: none; }
 
 .seg { display: inline-flex; background: var(--hy-soft); border-radius: var(--hy-r-pill); padding: 4px; gap: 2px; align-self: flex-start; }
-.seg button { font: inherit; font-weight: 500; border: 0; background: transparent; padding: 7px 16px; border-radius: var(--hy-r-pill); cursor: pointer; color: var(--hy-ink); transition: background var(--hy-dur-quick) var(--hy-ease); }
+.seg button { position: relative; font: inherit; font-weight: 500; border: 0; background: transparent; padding: 7px 16px; border-radius: var(--hy-r-pill); cursor: pointer; color: var(--hy-ink); transition: background var(--hy-dur-quick) var(--hy-ease); }
 .seg button.on { background: var(--hy-ink); color: var(--hy-bg); }
 .seg button:disabled { cursor: not-allowed; }
 .seg button.on:disabled { background: var(--hy-muted); }
@@ -94,9 +98,9 @@ ol.questions { margin: 6px 0 0 20px; }
 .stepper li.on b { background: var(--hy-ink); color: var(--hy-bg); }
 .stepper li.done b { background: var(--hy-sage); }
 .doors { display: grid; grid-template-columns: 1fr 1fr; gap: var(--hy-gap); }
-.door { display: grid; gap: 14px; align-content: start; padding: 24px; border-radius: var(--hy-r-panel); text-decoration: none; background: var(--hy-plate, var(--hy-soft)); color: var(--hy-ink); transition: transform var(--hy-dur) var(--hy-ease); }
+.door { position: relative; display: grid; gap: 14px; align-content: start; padding: 24px; border-radius: var(--hy-r-panel); text-decoration: none; background: var(--hy-plate, var(--hy-soft)); color: var(--hy-ink); transition: transform var(--hy-dur) var(--hy-ease); }
 .door:hover { transform: translateY(-4px); }
-.door:hover .hy-btn::before { clip-path: inset(0 0 0 0); }
+.door:hover .hy-btn { --md-state: var(--md-state-hover); }
 .door .hy-btn { justify-self: start; }
 .door-title { font-size: var(--hy-folder); letter-spacing: -0.035em; line-height: 1.05; }
 .door p { margin: 0; }
@@ -104,7 +108,7 @@ ol.questions { margin: 6px 0 0 20px; }
 .quick { margin: 0; color: var(--hy-muted); }
 .start-panel { background: var(--surface); border-radius: var(--hy-r-panel); padding: clamp(18px, 3vw, 30px); display: grid; gap: 18px; align-content: start; box-shadow: inset 0 0 0 1px var(--hy-line); }
 .go-blurb { margin: 0; font-size: 1.25rem; line-height: 1.4; font-weight: 500; }
-.back { font-size: var(--hy-caption); background: none; border: 0; cursor: pointer; width: fit-content; }
+.back { position: relative; padding: 8px 12px; border-radius: var(--md-r-full); color: var(--hy-blue-text); font-weight: 500; font-size: var(--hy-caption); background: none; border: 0; cursor: pointer; width: fit-content; }
 .step-foot { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: baseline; }
 .call-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .call-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px 10px 18px; border-radius: 16px; background: var(--hy-soft); }
@@ -115,9 +119,9 @@ ol.questions { margin: 6px 0 0 20px; }
 
 /* bring your own data */
 .kb-samples { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; width: 100%; }
-.kb-sample { display: flex; gap: 10px; align-items: baseline; cursor: pointer; padding: 12px 14px; border-radius: 16px; background: var(--hy-soft); transition: background var(--hy-dur-quick) var(--hy-ease), box-shadow var(--hy-dur-quick) var(--hy-ease); }
+.kb-sample { position: relative; display: flex; gap: 10px; align-items: baseline; cursor: pointer; padding: 12px 14px; border-radius: 16px; background: var(--hy-soft); transition: background var(--hy-dur-quick) var(--hy-ease), box-shadow var(--hy-dur-quick) var(--hy-ease); }
 .kb-sample:has(input:checked) { background: #fff; box-shadow: inset 0 0 0 2px var(--hy-ink); }
-.kb-sample:has(input:focus-visible) { outline: 2px solid var(--hy-ember); outline-offset: 3px; }
+.kb-sample:has(input:focus-visible) { outline: 2px solid var(--hy-focus); outline-offset: 2px; }
 .kb-sample input { accent-color: var(--hy-ink); }
 .kb-preview { border-radius: 16px; padding: 14px 16px; background: var(--hy-soft); display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .kb-preview ul { margin: 4px 0 0 18px; padding: 0; list-style: disc; }
@@ -245,7 +249,7 @@ ol.questions { margin: 6px 0 0 20px; }
 .alert-panel.full { min-height: 240px; justify-content: center; box-shadow: inset 0 0 0 1px var(--hy-line); }
 .alert-panel.full.open { box-shadow: inset 0 0 0 2px var(--hy-ember); }
 @media (prefers-reduced-motion: reduce) {
-  .alert-panel.slide, .door, .btn { transition: none; }
+  .alert-panel.slide, .door, .btn, .btn::after { transition: none; }
   .note, .livedot { animation: none; }
 }
 .alert-problem { margin: 0; color: var(--red); font-weight: 600; font-size: 0.9rem; }
@@ -297,7 +301,7 @@ ol.questions { margin: 6px 0 0 20px; }
 .qa-head { display: flex; justify-content: space-between; align-items: center; }
 .qa-head h2 { margin: 0; font-size: 1.2rem; letter-spacing: -0.03em; }
 .qa-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.qa-question { width: 100%; text-align: left; font: inherit; font-weight: 600; background: var(--hy-soft); border: 0; border-radius: 14px; padding: 10px 14px; cursor: pointer; color: inherit; }
+.qa-question { position: relative; width: 100%; text-align: left; font: inherit; font-weight: 600; background: var(--hy-soft); border: 0; border-radius: 14px; padding: 10px 14px; cursor: pointer; color: inherit; }
 .qa-question[aria-expanded="true"] { box-shadow: inset 0 0 0 2px var(--hy-pine); }
 .qa-answer { margin: 4px 0 0 8px; padding: 6px 12px; border-left: 3px solid var(--hy-pine); }
 .qa-answer p { margin: 0 0 4px; }

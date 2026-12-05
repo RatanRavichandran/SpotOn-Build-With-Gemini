@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import hearthly from "./hearthly/hearthly.css?raw";
 import styles from "./styles.css?raw";
+import html from "../index.html?raw";
 import { getTheme, setTheme } from "./theme";
 
 const LEGACY = ["#E8693C", "#F2B544", "#B9D3B0", "#9CC6DC", "#1F4D43", "#F6F2EA", "#14130F"];
@@ -161,5 +162,63 @@ describe("theme state", () => {
   it("ignores a stored value it does not know", () => {
     localStorage.setItem("spot-on-theme", "sepia");
     expect(getTheme()).toBe("system");
+  });
+});
+
+describe("Material 3 foundations", () => {
+  const all = hearthly + "\n" + styles;
+
+  it("loads Google Sans and Roboto, and no Instrument fonts", () => {
+    expect(html).toMatch(/fonts\.googleapis\.com\/css2\?[^"]*family=Google\+Sans/);
+    expect(html).toMatch(/family=Roboto/);
+    expect(html).not.toMatch(/Instrument/);
+  });
+
+  it("sets a theme colour for each scheme and an inline four-dot favicon", () => {
+    expect(html).toMatch(/<meta name="theme-color" content="#FFFFFF" media="\(prefers-color-scheme: light\)"/);
+    expect(html).toMatch(/<meta name="theme-color" content="#131314" media="\(prefers-color-scheme: dark\)"/);
+    const icon = html.match(/<link rel="icon"[^>]*href="data:image\/svg\+xml,([^"]+)"/);
+    expect(icon).not.toBeNull();
+    expect(decodeURIComponent(icon![1]).match(/<circle/g)).toHaveLength(4);
+  });
+
+  it("drops the serif accents, the grain and the old fonts from the stylesheets", () => {
+    expect(all).not.toMatch(/Instrument/);
+    expect(all).not.toMatch(/--hy-grain/);
+    expect(all).not.toMatch(/--hy-font-serif|--hy-font-hand/);
+  });
+
+  it("defines the type scale and shape tokens", () => {
+    for (const t of ["--md-display", "--md-headline", "--md-title", "--md-body", "--md-label"]) expect(light[t], t).toBeDefined();
+    const radii = { "--md-r-xs": "4px", "--md-r-sm": "8px", "--md-r-md": "12px", "--md-r-lg": "16px", "--md-r-xl": "28px" };
+    for (const [t, v] of Object.entries(radii)) expect(light[t], t).toBe(v);
+    expect(light["--md-r-full"]).toBeDefined();
+  });
+
+  it("keeps shadow tokens to a light tonal elevation (no blur or offset above 8px)", () => {
+    for (const t of ["--md-elev-1", "--md-elev-2", "--hy-shadow-card", "--hy-shadow-chip"]) {
+      let v = light[t];
+      const ref = v?.match(/^var\((--[\w-]+)\)$/);
+      if (ref) v = light[ref[1]];
+      expect(v, t).toBeDefined();
+      for (const px of v.matchAll(/(-?\d*\.?\d+)px/g)) expect(Math.abs(Number(px[1])), t).toBeLessThanOrEqual(8);
+    }
+  });
+
+  it("gives buttons a state layer for hover, focus and pressed", () => {
+    for (const sel of [".btn", ".hy-btn"]) {
+      const s = sel.replace(".", String.raw`\.`);
+      const rule = (state: string, layer: string) => new RegExp(String.raw`${s}:${state}[^{]*\{[^}]*--md-state:\s*var\(--md-state-${layer}\)`);
+      expect(all, `${sel}:hover`).toMatch(rule("hover", "hover"));
+      expect(all, `${sel}:focus-visible`).toMatch(rule("focus-visible", "focus"));
+      expect(all, `${sel}:active`).toMatch(rule("active", "press"));
+    }
+    expect(light["--md-state-hover"]).toBe(".08");
+    expect(light["--md-state-focus"]).toBe(".1");
+    expect(light["--md-state-press"]).toBe(".1");
+  });
+
+  it("fills the primary button with the primary role", () => {
+    expect(styles).toMatch(/\.btn\.primary\s*\{[^}]*background:\s*var\(--hy-primary\)[^}]*color:\s*var\(--hy-on-primary\)/);
   });
 });

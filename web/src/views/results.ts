@@ -110,10 +110,11 @@ export function architectureDiagram(): SVGElement {
     root.append(svg("line", { x1: String(x1), y1: String(y1), x2: String(x2), y2: String(y2), class: "arch-arrow" }));
     if (label) root.append(svg("text", { x: String((x1 + x2) / 2 + 4), y: String((y1 + y2) / 2 - 4), class: "arch-label" }, label));
   };
-  root.append(svg("defs", {}), svg("style", {}, ".arch-box{fill:#fff;stroke:#9aa5b5;stroke-width:1.2}.arch-box.accent{fill:#e3edff;stroke:#1f5fd1}.arch-box.ge{fill:#eaf6eb;stroke:#2e7d32}.arch-title{font:600 13px system-ui,sans-serif;fill:#1c2430}.arch-line{font:12px system-ui,sans-serif;fill:#5b6676}.arch-label{font:11px system-ui,sans-serif;fill:#5b6676}.arch-arrow{stroke:#5b6676;stroke-width:1.4;marker-end:url(#arrowhead)}"));
+  root.append(svg("defs", {}), svg("style", {}, ".arch-box{fill:var(--hy-bg,#FFFFFF);stroke:var(--hy-outline,#747775);stroke-width:1.2}.arch-box.accent{fill:var(--hy-blue-tint,#E8F0FE);stroke:var(--hy-blue-text,#1967D2)}.arch-box.ge{fill:var(--hy-green-tint,#E6F4EA);stroke:var(--hy-green-text,#137333)}" +
+    ".arch-title{font:500 13px var(--md-font-display,system-ui),sans-serif;fill:var(--hy-ink,#202124)}.arch-line{font:12px var(--md-font-body,system-ui),sans-serif;fill:var(--hy-muted,#5F6368)}.arch-label{font:11px var(--md-font-body,system-ui),sans-serif;fill:var(--hy-muted,#5F6368)}.arch-arrow{stroke:var(--hy-muted,#5F6368);stroke-width:1.4;marker-end:url(#arrowhead)}"));
   const defs = root.querySelector("defs")!;
   const marker = svg("marker", { id: "arrowhead", markerWidth: "8", markerHeight: "8", refX: "7", refY: "4", orient: "auto" });
-  marker.append(svg("path", { d: "M0,0 L8,4 L0,8 z", fill: "#5b6676" }));
+  marker.append(svg("path", { d: "M0,0 L8,4 L0,8 z", style: "fill:var(--hy-muted,#5F6368)" }));
   defs.append(marker);
 
   box(10, 150, 170, 100, "Browser (Vercel)", ["Replay or Talk as the rep", "Rep screen, manager panel", "Results, Ask about all calls"], "accent");

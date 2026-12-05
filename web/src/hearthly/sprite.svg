@@ -31,8 +31,8 @@
 <radialGradient id="hy-g-dew" cx=".4" cy=".65" r=".7"><stop offset="0" stop-color="#efffe0"/><stop offset=".6" stop-color="#8cc466"/><stop offset="1" stop-color="#1d4a1a"/></radialGradient>
 <linearGradient id="hy-g-cyl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#bdb7ad"/><stop offset=".3" stop-color="#f3f0ea"/><stop offset=".48" stop-color="#ffffff"/><stop offset=".82" stop-color="#d6d0c6"/><stop offset="1" stop-color="#a39d93"/></linearGradient>
 <radialGradient id="hy-g-cap" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dcd7cf"/></radialGradient>
-<radialGradient id="hy-g-orb" cx=".5" cy=".5" fx=".36" fy=".3" r=".55"><stop offset="0" stop-color="#fffaf0"/><stop offset=".16" stop-color="#ffe2a6"/><stop offset=".4" stop-color="#ffb25c"/><stop offset=".68" stop-color="#ee6630"/><stop offset=".9" stop-color="#8a2412"/><stop offset="1" stop-color="#3a0d06"/></radialGradient>
-<linearGradient id="hy-g-irid" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fdcff"/><stop offset=".5" stop-color="#d39bff"/><stop offset="1" stop-color="#ffb25c"/></linearGradient>
+<radialGradient id="hy-g-orb" cx=".5" cy=".5" fx=".36" fy=".3" r=".55"><stop offset="0" stop-color="#F8FBFF"/><stop offset=".16" stop-color="#D3E3FD"/><stop offset=".4" stop-color="#8AB4F8"/><stop offset=".68" stop-color="#4285F4"/><stop offset=".9" stop-color="#1A4FA8"/><stop offset="1" stop-color="#0B2559"/></radialGradient>
+<linearGradient id="hy-g-irid" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4285F4"/><stop offset=".5" stop-color="#9B72CB"/><stop offset="1" stop-color="#D96570"/></linearGradient>
 <radialGradient id="hy-g-spec" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
 
 <symbol id="hy-s-house" viewBox="0 0 200 200">
@@ -83,8 +83,8 @@
   <circle cx="100" cy="100" r="54" fill="none" stroke="#ff7a2e" stroke-width="9" stroke-dasharray="130 400" transform="rotate(135 100 100)" opacity=".5" filter="url(#hy-f-b4)"/>
   <circle cx="100" cy="100" r="54" fill="none" stroke="url(#hy-g-arc)" stroke-width="6" stroke-dasharray=".8 2.97" mask="url(#hy-m-arc)"/>
   <circle cx="102.8" cy="46.1" r="3.4" fill="#fff" filter="url(#hy-f-glow)"/>
-  <text x="100" y="112" text-anchor="middle" fill="#fff" style="font:300 36px 'Instrument Sans',sans-serif;letter-spacing:-1px">68°</text>
-  <text x="100" y="130" text-anchor="middle" fill="#ff9a4a" style="font:600 7px 'Instrument Sans',sans-serif;letter-spacing:2px">HEATING</text>
+  <text x="100" y="112" text-anchor="middle" fill="#fff" style="font:300 36px 'Google Sans',Roboto,sans-serif;letter-spacing:-1px">68°</text>
+  <text x="100" y="130" text-anchor="middle" fill="#ff9a4a" style="font:600 7px 'Google Sans',Roboto,sans-serif;letter-spacing:2px">HEATING</text>
   <path d="M40 90A62 62 0 0 1 152 66C120 52 70 58 40 90z" fill="url(#hy-g-refl)"/>
   <ellipse cx="66" cy="36" rx="28" ry="5" transform="rotate(-30 66 36)" fill="#fff" opacity=".9" filter="url(#hy-f-b2)"/>
 </symbol>
@@ -115,7 +115,7 @@
   <circle cx="100" cy="78" r="28" fill="none" stroke="#2a2d31" stroke-width="3"/>
   <circle cx="100" cy="78" r="28" fill="none" stroke="#ffb347" stroke-width="3" stroke-dasharray="120 200" stroke-linecap="round" transform="rotate(-90 100 78)" filter="url(#hy-f-glow)"/>
   <path d="M104 60 88 82h11l-4 17 16-23h-11z" fill="#ffc56b" filter="url(#hy-f-glow)"/>
-  <text x="100" y="120" text-anchor="middle" fill="#fff" opacity=".85" style="font:500 8px 'Instrument Sans',sans-serif;letter-spacing:.5px">7.2 kW · 68%</text>
+  <text x="100" y="120" text-anchor="middle" fill="#fff" opacity=".85" style="font:500 8px 'Google Sans',Roboto,sans-serif;letter-spacing:.5px">7.2 kW · 68%</text>
   <path d="M72 34h40L80 128h-8a6 6 0 0 1-6-6V40a6 6 0 0 1 6-6z" fill="#fff" opacity=".06"/>
   <circle cx="100" cy="146" r="3" fill="#bdb6aa"/>
 </symbol>
@@ -163,7 +163,7 @@
   <path d="M104 50a32 32 0 0 1 28-16" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" opacity=".8"/>
   <circle cx="51" cy="147" r="5.5" fill="#1a1d21"/>
   <path d="M47 150a5.5 5.5 0 0 0 9-5" stroke="#fff" stroke-opacity=".6" fill="none"/>
-  <text transform="rotate(-45 82 116)" x="82" y="118.5" text-anchor="middle" fill="#3c434c" opacity=".55" style="font:600 6px 'Instrument Sans',sans-serif;letter-spacing:2px">HEARTHLY PRO</text>
+  <text transform="rotate(-45 82 116)" x="82" y="118.5" text-anchor="middle" fill="#3c434c" opacity=".55" style="font:600 6px 'Google Sans',Roboto,sans-serif;letter-spacing:2px">HEARTHLY PRO</text>
 </symbol>
 
 <symbol id="hy-s-wind" viewBox="0 0 200 200">
@@ -180,11 +180,11 @@
 </symbol>
 
 <symbol id="hy-s-orb" viewBox="0 0 200 200">
-  <ellipse cx="100" cy="178" rx="52" ry="8" fill="#3a1206" opacity=".4" filter="url(#hy-f-b4)"/>
-  <ellipse cx="100" cy="176" rx="40" ry="6" fill="#ffb25c" opacity=".55" filter="url(#hy-f-b4)"/>
+  <ellipse cx="100" cy="178" rx="52" ry="8" fill="#0B2559" opacity=".4" filter="url(#hy-f-b4)"/>
+  <ellipse cx="100" cy="176" rx="40" ry="6" fill="#8AB4F8" opacity=".55" filter="url(#hy-f-b4)"/>
   <ellipse cx="100" cy="96" rx="90" ry="22" transform="rotate(-16 100 96)" fill="none" stroke="url(#hy-g-irid)" stroke-width="1.2" opacity=".5"/>
   <circle cx="100" cy="96" r="60" fill="url(#hy-g-orb)"/>
-  <circle cx="112" cy="110" r="28" fill="#fff4dc" opacity=".45" filter="url(#hy-f-b8)"/>
+  <circle cx="112" cy="110" r="28" fill="#E8F0FE" opacity=".45" filter="url(#hy-f-b8)"/>
   <circle cx="100" cy="96" r="59" fill="none" stroke="url(#hy-g-irid)" stroke-width="2.5" opacity=".55" filter="url(#hy-f-b2)"/>
   <path d="M148 132A60 60 0 0 1 79.5 152.4" stroke="#fff" stroke-opacity=".55" stroke-width="2" fill="none" filter="url(#hy-f-b2)"/>
   <ellipse cx="80" cy="70" rx="22" ry="12" transform="rotate(-32 80 70)" fill="url(#hy-g-spec)" opacity=".9"/>
@@ -193,7 +193,7 @@
 </symbol>
 
 <symbol id="hy-s-spark" viewBox="0 0 24 24"><path d="M12 2c.6 4.8 2.7 7.2 8 8-5.3.8-7.4 3.2-8 8-.6-4.8-2.7-7.2-8-8 5.3-.8 7.4-3.2 8-8z" fill="currentColor"/></symbol>
-<symbol id="hy-s-logo" viewBox="0 0 28 28"><rect width="28" height="28" rx="8" fill="#14130f"/><path d="M7 14.5 14 8.5l7 6V21H7z" fill="#f6f2ea"/><circle cx="14" cy="15.5" r="2.6" fill="#f2b544"/></symbol>
+<symbol id="hy-s-logo" viewBox="0 0 28 28"><rect width="28" height="28" rx="8" style="fill:var(--hy-primary,#1967D2)"/><path d="M7 14.5 14 8.5l7 6V21H7z" style="fill:var(--hy-on-primary,#FFFFFF)"/><circle cx="14" cy="15.5" r="2.6" fill="#FBBC04"/></symbol>
 <symbol id="ico-status-error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" style="stroke:var(--hy-bg,#fff)" stroke-width="2.2" stroke-linecap="round"/></symbol>
 <symbol id="ico-status-warning" viewBox="0 0 24 24"><path d="M12 2.5 22.5 21h-21z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 9.5v5" style="stroke:var(--hy-bg,#fff)" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.25" style="fill:var(--hy-bg,#fff)"/></symbol>
 <symbol id="ico-status-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M7.5 12.4l3 3 6-6.4" fill="none" style="stroke:var(--hy-bg,#fff)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>

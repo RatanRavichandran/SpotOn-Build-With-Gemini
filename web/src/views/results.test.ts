@@ -60,3 +60,19 @@ it("shows a warning when the levels ran different numbers of calls", async () =>
   await vi.waitFor(() => expect(root.querySelector("[role=alert]")).not.toBeNull());
   expect(root.querySelector("[role=alert]")!.textContent).toContain("different numbers of calls");
 });
+
+it("colours the architecture diagram from theme tokens so it follows dark mode", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => results }));
+  const root = document.createElement("div");
+  renderResults({ root, params: {}, query: new URLSearchParams() });
+  await vi.waitFor(() => expect(root.querySelector("svg.architecture style")).not.toBeNull());
+  const css = root.querySelector("svg.architecture style")!.textContent!;
+  expect(css).toMatch(/\.arch-box\.accent\{fill:var\(--hy-blue-tint,#E8F0FE\);stroke:var\(--hy-blue-text,#1967D2\)/);
+  expect(css).toMatch(/\.arch-box\.ge\{fill:var\(--hy-green-tint,#E6F4EA\);stroke:var\(--hy-green-text,#137333\)/);
+  expect(css).toContain("var(--hy-ink,#202124)");
+  expect(css).toContain("var(--hy-muted,#5F6368)");
+  expect(css).not.toMatch(/#fff\b|#1c2430|#5b6676|#9aa5b5/i);
+  const head = root.querySelector("svg.architecture marker path")!;
+  expect(head.getAttribute("fill")).toBeNull();
+  expect(head.getAttribute("style")).toContain("var(--hy-muted");
+});

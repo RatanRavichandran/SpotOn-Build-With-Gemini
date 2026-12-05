@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import hearthly from "./hearthly/hearthly.css?raw";
 import styles from "./styles.css?raw";
 import html from "../index.html?raw";
+import sprite from "./hearthly/sprite.svg?raw";
 import { getTheme, setTheme, themeToggle } from "./theme";
 
 const LEGACY = ["#E8693C", "#F2B544", "#B9D3B0", "#9CC6DC", "#1F4D43", "#F6F2EA", "#14130F"];
@@ -296,5 +297,28 @@ describe("call, manager, ask, results and summary views", () => {
   it("uses the light focus ring on dark panels and styles the selection", () => {
     expect(rules).toMatch(/\.col:first-child[^{]*\{[^}]*--hy-focus:\s*var\(--hy-night-focus\)/);
     expect(rules).toMatch(/::selection\s*\{[^}]*background/);
+  });
+});
+
+describe("sprite, plates and diagram", () => {
+  it("keeps the legacy palette and Instrument fonts out of the sprite and hearthly.css", () => {
+    for (const text of [sprite, hearthly]) {
+      for (const hex of LEGACY) expect(text.toUpperCase()).not.toContain(hex);
+      expect(text).not.toMatch(/Instrument/);
+    }
+  });
+
+  it("draws the logo mark from theme tokens", () => {
+    const logo = sprite.match(/<symbol id="hy-s-logo"[\s\S]*?<\/symbol>/)![0];
+    expect(logo).toMatch(/var\(--hy-primary/);
+  });
+
+  it("maps the illustration plates onto the Google colours", () => {
+    const plate = (tone: string) => hearthly.match(new RegExp(String.raw`\.hy-g-${tone} \{[^}]*\}`))![0].toUpperCase();
+    expect(plate("ember")).toContain("#EA4335");
+    expect(plate("amber")).toContain("#FBBC04");
+    expect(plate("sage")).toContain("#34A853");
+    expect(plate("sky")).toContain("#8AB4F8");
+    expect(plate("pine")).toContain("#1967D2");
   });
 });

@@ -127,13 +127,16 @@ class CallDeps:
     settings: Any = field(default_factory=lambda: default_settings)
     vocab: list[str] = field(default_factory=list)
     hub: ManagerHub = field(default_factory=ManagerHub)
+    kb: Any = None  # backend.kb.KBService: uploaded and sample documents (None: feature off)
+    spotter_for: Callable[[Any, str], Any] | None = None  # (pack, catalog_hint) -> Spotter, for document calls
+    customer_factory: Callable[[Any, str, Callable], Any] | None = None  # the AI customer (document calls)
 
 
 class CallSession:
     def __init__(self, call_id: str, start_msg: dict,
                  send_json: Callable[[dict], Awaitable[None]],
                  send_bytes: Callable[[bytes], Awaitable[None]], deps: CallDeps, *,
-                 record_id: str | None = None,
+                 record_id: str | None = None, kb: Any = None,
                  clock: Callable[[], float] = time.time,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
                  poll_s: float = 0.05, tick_s: float = 0.25):
@@ -154,19 +157,32 @@ class CallSession:
         self.product_in_focus: str | None = None
         self.history: deque[Turn] = deque(maxlen=self.settings.context_turns)
 
-        self._spotter = deps.spotter()
+        # A document call swaps in that document's pack (spotter, vocabulary) and passages (checker).
+        # Without one nothing below differs from a store call.
+        self.kb = kb
+        self._pack = deps.kb.pack_for(kb) if kb is not None and deps.kb is not None else None
+        if self._pack is not None and deps.spotter_for is not None:
+            names = ", ".join(kb.profile.get("vocab", [])[:20])
+            self._spotter = deps.spotter_for(self._pack, f"Plans, products and topics in the document: {names}." if names else "")
+        else:
+            self._spotter = deps.spotter()
         self._decider = deps.decider_factory(clock)
         self._logged_rows = 0
         self._groupers = {s: TurnGrouper(s, self.settings.turn_silence_ms, clock,
                                          max_joins=self.settings.max_joins) for s in SIDES}
         self._held: dict[str, Turn | None] = {s: None for s in SIDES}  # awaiting a join
         self._transcribers = {
-            s: LiveTranscriber(s, self.settings, deps.vocab,
+            s: LiveTranscriber(s, self.settings, self._pack.vocab if self._pack is not None else deps.vocab,
                                on_text=partial(self._on_text, s),
                                on_turn_complete=partial(self._on_turn_complete, s),
                                on_status=partial(self._on_live_status, s),
                                connect=deps.live_factory(s), sleep=sleep)
             for s in SIDES}
+        self._customer = None  # the AI customer of a document call
+        if kb is not None and deps.customer_factory is not None:
+            self._customer = deps.customer_factory(kb, self.lang, {
+                "audio": self._outbox_put, "text": partial(self._on_text, "customer"),
+                "turn_done": partial(self._on_turn_complete, "customer"), "event": self._emit})
         self._closed_at: dict[str, float] = {}
         self._turns: asyncio.Queue[Turn] = asyncio.Queue()
         self._outbox: asyncio.Queue[dict | bytes] = asyncio.Queue()
@@ -197,8 +213,12 @@ class CallSession:
                 self._tg = tg
                 self._spawn(self._send_loop())
                 for side in SIDES:
-                    self._spawn(self._run_transcriber(side))
+                    # a document call's customer is the AI: its words arrive as text, not as audio
+                    if side != "customer" or self._customer is None:
+                        self._spawn(self._run_transcriber(side))
                     self._spawn(self._poll_loop(side))
+                if self._customer is not None:
+                    self._spawn(self._customer.run())
                 self._spawn(self._turn_worker())
                 self._spawn(self._tick_loop())
                 self._spawn(self._cap_timer())
@@ -230,6 +250,7 @@ class CallSession:
         cleanup_by = min(status_by - SUMMARY_SEND_RESERVE_S, loop.time() + CLOSE_TIMEOUT_S)
         try:
             closing = asyncio.gather(*(tr.close() for tr in self._transcribers.values()),
+                                     *([self._customer.close()] if self._customer is not None else []),
                                      return_exceptions=True)
             try:
                 await asyncio.wait([closing], timeout=max(0.0, cleanup_by - loop.time()))
@@ -267,7 +288,7 @@ class CallSession:
         loop = asyncio.get_running_loop()
         if (self.deps.after_call is not None and loop.time() < agent_by
                 and (record is None or record.source in PUBLIC_SOURCES)
-                and self.start_msg.get("mode") not in ("talk", "live")):
+                and self.start_msg.get("mode") not in ("talk", "live", "kb")):
             try:
                 async with asyncio.timeout_at(agent_by):
                     wait_for_call = getattr(self.deps.logger, "wait_for_call", None)
@@ -303,7 +324,11 @@ class CallSession:
         if (side == "rep" and (self._ask_held or self._ask_task is not None)
                 and self.start_msg.get("mode") != "replay"):
             return
+        if side == "customer" and self._customer is not None:
+            return  # the AI customer is not fed from the browser
         await self._transcribers[side].send(pcm)
+        if side == "rep" and self._customer is not None:
+            await self._customer.send(pcm)  # so the customer can hear the answer and reply
 
     async def on_control(self, msg: dict) -> None:
         if self._ended:
@@ -338,9 +363,16 @@ class CallSession:
         ask = None
         try:
             ctx = CallContext(self.customer_id, self.product_in_focus, self.lang)
-            ask = AskSession(self.settings, getattr(self.deps.checker, "tools", ()), ctx,
+            tools, instruction = getattr(self.deps.checker, "tools", ()), None
+            if self.kb is not None:  # the rep's private question is answered from the call's document
+                from agents.checker.kbcheck import ASK_INSTRUCTION, make_document_tool
+
+                tools = [make_document_tool(self.kb, self.deps.checker.embedder)]
+                instruction = ASK_INSTRUCTION
+            ask = AskSession(self.settings, tools, ctx,
                              connect=self.deps.live_factory("ask"),
-                             on_text=lambda text: self._emit({"type": "ask_transcript", "text": text}))
+                             on_text=lambda text: self._emit({"type": "ask_transcript", "text": text}),
+                             instruction=instruction)
             async with asyncio.timeout(ASK_HOLD_TIMEOUT_S):
                 await ask.open()
                 spoken = False
@@ -450,6 +482,11 @@ class CallSession:
                 log.exception("turn %s failed in call %s", turn.id, self.call_id)
 
     async def _handle_turn(self, turn: Turn) -> None:
+        if self._customer is not None and turn.side == "customer":
+            self.history.append(turn)  # the question is context for the rep's answer; nothing to check in it
+            self._safe_log("log_turn", turn)
+            self._closed_at.pop(turn.id, None)
+            return
         res = await self._spotter.spot(turn, list(self.history), self.customer_id)
         t_spotted = self.clock()
         if res.needs_more_context and not res.statements and turn.joins < self.settings.max_joins:
@@ -465,7 +502,8 @@ class CallSession:
             if pid:
                 self.product_in_focus = pid
             ctx = CallContext(customer_id=self.customer_id,
-                              product_in_focus=self.product_in_focus, lang=self.lang)
+                              product_in_focus=self.product_in_focus, lang=self.lang,
+                              kb=self.kb, pack=self._pack)
             timings = {"turn_closed": t_closed, "spotted": t_spotted}
             self._spawn(self._check(stmt, ctx, timings))
 
@@ -513,6 +551,9 @@ class CallSession:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return task
+
+    def _outbox_put(self, frame: bytes) -> None:
+        self._outbox.put_nowait(frame)
 
     def _emit(self, event: dict) -> None:
         self._outbox.put_nowait(event)

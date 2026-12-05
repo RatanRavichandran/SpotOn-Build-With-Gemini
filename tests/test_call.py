@@ -60,6 +60,9 @@ class FakeLiveSession:
             self.audio.append(audio.data)
             assert audio.mime_type == "audio/pcm;rate=16000"
 
+    async def send_client_content(self, *, turns=None, turn_complete=True):
+        self.client_turns = getattr(self, "client_turns", []) + [turns]
+
     async def send_tool_response(self, *, function_responses):
         self.tool_responses.extend(function_responses)
 

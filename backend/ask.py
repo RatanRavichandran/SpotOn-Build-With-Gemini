@@ -14,12 +14,14 @@ SYSTEM_INSTRUCTION = "Answer the rep in one or two short sentences, in the langu
 
 class AskSession:
     def __init__(self, settings, tools: Iterable[Callable], ctx: CallContext, *,
-                 connect=None, on_text: Callable[[str], None] = lambda _: None):
+                 connect=None, on_text: Callable[[str], None] = lambda _: None,
+                 instruction: str | None = None):
         self._settings = settings
         self._tools = {tool.__name__: tool for tool in tools}
         self._ctx = ctx
         self._connect = connect
         self._on_text = on_text
+        self._instruction = instruction  # a document call's own prompt; None keeps the store prompt
         self._connection = None
         self._session = None
 
@@ -31,7 +33,7 @@ class AskSession:
             output_audio_transcription=types.AudioTranscriptionConfig(),
             realtime_input_config=types.RealtimeInputConfig(
                 automatic_activity_detection=types.AutomaticActivityDetection(disabled=True)),
-            system_instruction=SYSTEM_INSTRUCTION + (
+            system_instruction=self._instruction or SYSTEM_INSTRUCTION + (
                 " Look up the answer with the store tools before speaking. For policy questions, "
                 "use check_store_rules first and include the applicable conditions. When a rule "
                 "answers the question, answer without another lookup. If the tools do not provide "

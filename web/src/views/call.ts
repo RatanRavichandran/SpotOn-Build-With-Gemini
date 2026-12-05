@@ -12,6 +12,7 @@ import { pickNoteTurn } from "./turns";
 import type { CallInfo, Lang, Mode, Note, NoiseLevel, ServerEvent, Side } from "../types";
 import { loadCalls } from "./landing";
 import { renderSummary } from "./summary";
+import { storedUpload } from "../kb";
 
 const END_MESSAGES: Record<string, string> = {
   user: "The call was ended.",
@@ -20,6 +21,7 @@ const END_MESSAGES: Record<string, string> = {
   live_failed: "The speech service could not be reached, so the call had to stop.",
   busy: "Spot On is busy right now (call limit reached).",
   rate_limited: "You have used the hourly call allowance that each visitor gets.",
+  kb_unavailable: "That document is no longer available (documents are deleted after 24 hours). Choose or upload one again.",
   error: "Something went wrong on the server and the call stopped.",
   cancelled: "The call stopped.",
 };
@@ -65,6 +67,14 @@ interface AskTurn {
   startup: AbortController;
 }
 
+/** "Source: FamilySpan guide · page 2" for a document, "Source: offers · OFF-12" for the store. */
+export function sourceLine(src: { from: string; record: string }, docTitle: string): string {
+  if (src.from === "document" && /^p\d+$/.test(src.record)) {
+    return `Source: ${docTitle || "your document"} · page ${src.record.slice(1)}`;
+  }
+  return `Source: ${src.from} · ${src.record}`;
+}
+
 export function renderCall({ root, query }: RouteContext): View {
   const mode = (query.get("mode") ?? "replay") as Mode;
   const lang = (query.get("lang") ?? "en") as Lang;
@@ -73,7 +83,7 @@ export function renderCall({ root, query }: RouteContext): View {
   const scriptId = query.get("script");
   const customerId = query.get("customer") ?? "CUS-001";
 
-  if (mode !== "replay" && mode !== "talk" && mode !== "live") {
+  if (mode !== "replay" && mode !== "talk" && mode !== "live" && mode !== "kb") {
     root.append(
       el("main", { class: "page narrow" },
         el("h1", {}, "Unknown call mode"),
@@ -84,6 +94,12 @@ export function renderCall({ root, query }: RouteContext): View {
   }
   const interactive = mode !== "replay"; // talk and live need the mic (and the tab) first
   const talkScriptId = scriptId ?? (lang === "hi-en" ? "talk-hi" : "talk-en");
+  // A document call: `doc=upload` is this tab's own upload (its key is in sessionStorage, not the URL),
+  // `doc=sample-...` is a shared sample. The AI customer replaces the scripted one.
+  const docParam = query.get("doc") ?? "";
+  const upload = mode === "kb" && docParam === "upload" ? storedUpload() : null;
+  const kbId = mode === "kb" ? (upload?.kb_id ?? (docParam.startsWith("sample-") ? docParam : "")) : "";
+  let docTitle = upload?.title ?? query.get("t") ?? "";
 
   // Replay starts on navigation. Interactive calls create their context on each start attempt.
   let ctx: AudioContext;
@@ -107,7 +123,7 @@ export function renderCall({ root, query }: RouteContext): View {
   const callId = crypto.randomUUID();
 
   const title = el("span", { class: "title" },
-    mode === "talk" ? "Spot On · Talk as the rep" : mode === "live" ? "Spot On · Live call" : "Spot On · Call with …");
+    mode === "kb" ? "Spot On · Your document" : mode === "talk" ? "Spot On · Talk as the rep" : mode === "live" ? "Spot On · Live call" : "Spot On · Call with …");
   const clock = el("span", { class: "clock" }, "00:00");
   const liveDot = el("span", { class: "livedot" }, "● CONNECTING");
   const chip = el("span", { class: "chip" }, "Connecting");
@@ -304,6 +320,42 @@ export function renderCall({ root, query }: RouteContext): View {
     askStatus.textContent = "Playing answer…";
   }
 
+  // ---- the AI customer of a document call: its voice arrives as 24 kHz PCM frames ----
+  let customerNextAt = 0;
+  const customerSources = new Set<AudioBufferSourceNode>();
+  function playCustomer(pcm: ArrayBuffer): void {
+    if (ended || !ctx) return;
+    const view = new DataView(pcm);
+    const buffer = ctx.createBuffer(1, pcm.byteLength / 2, 24000);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.onended = () => customerSources.delete(source);
+    customerSources.add(source);
+    const start = Math.max(ctx.currentTime, customerNextAt);
+    source.start(start);
+    customerNextAt = start + buffer.duration;
+  }
+  function stopCustomer(): void {
+    for (const s of customerSources) {
+      try { s.stop(); } catch { /* already stopped */ }
+    }
+    customerSources.clear();
+    customerNextAt = 0;
+  }
+  const onCustomer = (ev: Extract<ServerEvent, { type: "customer" }>) => {
+    if (ev.state === "interrupted") stopCustomer();
+    else if (ev.state === "unavailable") {
+      banner.className = "banner info";
+      fill(banner,
+        el("strong", {}, "The AI customer could not start. "),
+        "Read these questions aloud yourself, one at a time, and Spot On still checks your answers:",
+        el("ol", { class: "questions" }, ...(ev.questions ?? []).map((q) => el("li", {}, q))));
+    }
+  };
+
   function onRepFrame(pcm: Int16Array): void {
     if (!streaming) return;
     if (ask?.phase === "holding") socket?.sendAudio(2, pcm);
@@ -390,9 +442,10 @@ export function renderCall({ root, query }: RouteContext): View {
         el("h3", {}, noteTitle(note)),
         el("span", { class: "latency", title: "From the end of the sentence to this note" }, `${(note.latency_ms / 1000).toFixed(1)} s`)),
       field("REP SAID", c.text),
-      field("STORE DATA", c.right_fact),
+      field(mode === "kb" ? "DOCUMENT SAYS" : "STORE DATA", c.right_fact),
       field("SAY THIS", c.say_this, "say"),
-      src ? el("div", { class: "source" }, `Source: ${src.from} · ${src.record}`) : null,
+      src ? el("div", { class: "source" }, sourceLine(src, docTitle)) : null,
+      src && src.from === "document" && src.value ? el("blockquote", { class: "quote" }, `“${src.value}”`) : null,
       alerted ? el("div", { class: "tag alert" }, "Manager alerted: still unfixed") : null,
       note.status === "fixed" ? el("div", { class: "tag" }, "Fixed") : null,
       note.status === "seen" ? el("div", { class: "tag" }, "Seen by manager") : null,
@@ -438,6 +491,9 @@ export function renderCall({ root, query }: RouteContext): View {
         break;
       case "ask_transcript":
         if (ask?.phase === "answering") askText.append(ev.text);
+        break;
+      case "customer":
+        onCustomer(ev);
         break;
       case "ask_done":
         if (!ask) break;
@@ -598,6 +654,7 @@ export function renderCall({ root, query }: RouteContext): View {
     askPanel.classList.add("hidden");
     askText.textContent = "";
     captureStartup?.abort();
+    stopCustomer();
     clipId++;
     clipPlay?.stop();
     clipPlay = undefined;
@@ -625,10 +682,11 @@ export function renderCall({ root, query }: RouteContext): View {
       return null;
     }
     socket = sock;
-    for (const type of ["transcript", "turn_closed", "note", "note_update", "alert", "status", "summary", "ask_transcript", "ask_done"] as const) {
+    for (const type of ["transcript", "turn_closed", "note", "note_update", "alert", "status", "summary", "ask_transcript", "ask_done", "customer"] as const) {
       sock.on(type, (event) => { if (socket === sock) onEvent(event); });
     }
     sock.on("ask_audio", ({ pcm }) => { if (socket === sock) onAskAudio(pcm); });
+    sock.on("customer_audio", ({ pcm }) => { if (socket === sock) playCustomer(pcm); });
     sock.on("close", (ev) => {
       if (socket !== sock) return;
       if (ended && summaryStatus.textContent) summaryStatus.textContent = "The call summary is unavailable.";
@@ -694,7 +752,7 @@ export function renderCall({ root, query }: RouteContext): View {
     heading: string, intro: string, support: ReturnType<typeof micSupport>,
     onGo: (startup: AbortController) => Promise<void>,
   ) => {
-    const go = el("button", { type: "button", class: "btn primary big" }, mode === "talk" ? "Allow microphone and start" : "Choose the tab and start");
+    const go = el("button", { type: "button", class: "btn primary big" }, mode === "live" ? "Choose the tab and start" : "Allow microphone and start");
     const msg = el("p", { class: "setup-msg", role: "alert" });
     if (!support.ok) {
       go.disabled = true;
@@ -735,6 +793,7 @@ export function renderCall({ root, query }: RouteContext): View {
     sock.start({
       type: "start", mode, script_id: script ? talkScriptId : null,
       customer_id: script?.customer_id ?? customerId, lang: script?.lang ?? lang, noise,
+      ...(mode === "kb" ? { kb_id: kbId } : {}),
     });
     setupOverlay.classList.add("hidden");
     endBtn.disabled = false;
@@ -782,6 +841,25 @@ export function renderCall({ root, query }: RouteContext): View {
       skipBtn.disabled = false;
       dispatch({ type: "start" });
     }
+  };
+
+  // A document call: the microphone, then the socket. The AI customer speaks first, from the server.
+  const kbGo = async ({ signal }: AbortController) => {
+    await ctx.resume();
+    if (!kbId) throw new UserFacingError("There is no document to call about. Go back and choose or upload one.");
+    let mic: Capture;
+    try {
+      mic = await micSource(ctx, onRepFrame, signal);
+    } catch (e) {
+      throw new UserFacingError(micErrorMessage(e));
+    }
+    if (ended) return void mic.stop();
+    repMic = mic;
+    captures.push(mic);
+    const sock = connect();
+    if (!sock) return;
+    await sock.opened();
+    if (!ended) beginCall(sock);
   };
 
   const liveGo = async (startup: AbortController) => {
@@ -844,6 +922,9 @@ export function renderCall({ root, query }: RouteContext): View {
     run().catch((e: unknown) => {
       if (!ended) showEnded(e instanceof Error ? e.message : String(e), null);
     });
+  } else if (mode === "kb") {
+    setup("Your document", "You are the rep. An AI customer phones in and asks questions about the document; answer them out loud. Spot On listens to you and shows a note when something you say does not match the document.",
+      micSupport(navigator), kbGo);
   } else if (mode === "talk") {
     setup("Talk as the rep", "You are the rep. Spot On plays the customer, listens to you through your microphone, and shows a note when something you say does not match store data. Read the lines shown, or say anything.",
       micSupport(navigator), talkGo);

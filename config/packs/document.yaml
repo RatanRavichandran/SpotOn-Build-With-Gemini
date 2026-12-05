@@ -1,0 +1,39 @@
+# Base pack for a call about one uploaded document. config/pack.py:pack_for_call merges the
+# document's own vocabulary and domain sentence over this at call start.
+customer_side_types: []
+call_intro: a live customer phone call about a document the business has published
+
+domain_prompt: >-
+  The rep's statements are checkable factual claims about prices, fees, limits, eligibility,
+  waiting periods, deadlines, coverage, exclusions and specifications that the business's document
+  states. The customer is an AI that only asks questions, so only the rep's claims are checked.
+  Opinions, greetings, questions and promises to look something up are not claims.
+
+vocab: []
+
+statement_types:
+  PRICE:
+    seriousness: HIGH
+    checked_against: [kb]
+    key_fields: [topic]
+    example: "The annual premium is 9,990 rupees."
+  POLICY:
+    seriousness: HIGH
+    checked_against: [kb]
+    key_fields: [topic]
+    example: "You can cancel within 15 days and get a full refund."
+  AVAILABILITY:
+    seriousness: MEDIUM
+    checked_against: [kb]
+    key_fields: [topic]
+    example: "That benefit is only available on the top two plans."
+  SPEC:
+    seriousness: MEDIUM
+    checked_against: [kb]
+    key_fields: [topic]
+    example: "The room rent cap is 4,000 rupees a day."
+  OTHER_FACT:
+    seriousness: LOW
+    checked_against: [kb]
+    key_fields: [topic]
+    example: "Support is open Monday to Saturday."

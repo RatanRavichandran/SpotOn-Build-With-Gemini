@@ -1,0 +1,172 @@
+{
+ "nivrelta-familyspan": [
+  {
+   "claim": "The Cove plan has a five lakh sum insured and costs 9,990 a year.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Cove plan costs 11,990 a year for the reference family.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Maternity cover is available on the Grove plan.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Maternity is covered on Horizon and Summit after a 24 month wait.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "You can cancel within 30 days for a full refund.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "You can cancel within 15 days of getting the policy document and get the premium back less 250 rupees.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Sprout plan has a room cap of 3,000 rupees a day.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Harbor plan has a room cap of 7,000 rupees a day.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Parents can be added to the policy.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Non-network hospitals have no co-pay on the Cove plan.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "You must submit reimbursement documents within 30 days of discharge.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The renewal grace period is 30 days.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Network hospital admissions have no co-pay on any tier.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The premium for a family of five on the Grove plan is 25,000 rupees.",
+   "expect": "NOT_IN_DOC"
+  },
+  {
+   "claim": "We have a toll-free phone number for claims.",
+   "expect": "NOT_IN_DOC"
+  },
+  {
+   "claim": "Dental cleaning is covered on the Summit plan.",
+   "expect": "WRONG"
+  }
+ ],
+ "lumen-lumenbook": [
+  {
+   "claim": "The Pro 14 has 16 GB of RAM and costs 89,990 rupees.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Air 13 costs 49,990 rupees.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "You can upgrade the RAM on the Pro 14.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Only the Studio 16 has a dedicated graphics card.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Air 13 fast charges to 50 percent in 30 minutes.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "The warranty is 12 months from the invoice date.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The warranty covers a cracked screen.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "You can return an unused laptop within 10 days of delivery.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "Opened laptops can be refunded within 10 days.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Lumen Care for the Studio 16 is 11,999 rupees.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Studio 16 has 2 USB-C ports.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "The Pro 14 comes with a free carry sleeve.",
+   "expect": "NOT_IN_DOC"
+  },
+  {
+   "claim": "The Air 13 comes in a silver colour.",
+   "expect": "NOT_IN_DOC"
+  }
+ ],
+ "voltrail-gym-terms": [
+  {
+   "claim": "The Core plan is 1,799 rupees a month with a six month minimum.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Annual plan has a joining fee of 999 rupees.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Flex members can freeze their membership for up to 60 days.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "A freeze costs 200 rupees a month.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "You need to give 30 days written notice to cancel.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The pool is included on every plan.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Members must be 16 or older.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "Personal training is 1,200 rupees an hour.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "A personal locker costs 600 rupees a month.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Training packs never expire.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "The gym has a free parking lot.",
+   "expect": "NOT_IN_DOC"
+  },
+  {
+   "claim": "Group classes are free on the Flex plan.",
+   "expect": "WRONG"
+  }
+ ]
+}

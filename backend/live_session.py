@@ -39,13 +39,13 @@ def _is_fatal(e: Exception, healthy: bool = False) -> bool:
     return isinstance(e, errors.APIError) and e.code in FATAL_WS_CLOSE
 
 
-def make_genai_client(settings):
+def make_genai_client(settings, location: str | None = None):
     """Vertex (service account / ADC) unless use_vertex is false; then the API key from env."""
     from google import genai
 
     if settings.use_vertex:
         return genai.Client(vertexai=True, project=settings.project or None,
-                            location=settings.location)
+                            location=location or settings.location)
     return genai.Client()  # reads GOOGLE_API_KEY / GEMINI_API_KEY from the environment
 
 

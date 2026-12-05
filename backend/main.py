@@ -22,6 +22,7 @@ from backend.analyst_client import (
 )
 from backend.limits import ConcurrencyGate, RateLimiter, client_ip
 from backend.call import CallDeps, CallSession, ManagerHub
+from backend.kb import KBError
 from backend.models import DraftKind
 from config.settings import settings as default_settings
 
@@ -30,6 +31,9 @@ log = logging.getLogger(__name__)
 POLICY_VIOLATION = 1008
 ANALYST_BODY_LIMIT = 8192
 ANALYST_BODY_TIMEOUT_S = 3.0
+KB_BODY_TIMEOUT_S = 25.0
+KB_INGEST_SLOTS = 3
+KB_WINDOW_S = 24 * 3600.0
 
 
 class AnalystQuestion(BaseModel):
@@ -73,8 +77,16 @@ def build_deps(settings, hub: ManagerHub) -> CallDeps:
     after_call = AfterCallClient(settings) if settings.after_call_agent_id else None
     if after_call:
         _background(after_call.warm())  # the managed engine handle is slow when cold
-    checker = Checker(make_tools(store, vais_search), pack, settings)  # shared across calls
+    from backend.kb import GenaiEmbedder, GenaiProfiler, KBService
+    from backend.customer import make_customer
+
+    embedder = GenaiEmbedder(make_genai_client(settings, location=settings.embed_location), settings)
+    kb = KBService(store, embedder, GenaiProfiler(make_genai_client(settings, location=settings.check_location), settings), settings, load_pack("document"))
+    checker = Checker(make_tools(store, vais_search), pack, settings, embedder=embedder)  # shared across calls
     return CallDeps(
+        kb=kb,
+        spotter_for=lambda p, h: Spotter(client, p, settings, catalog_hint=h),
+        customer_factory=lambda kb_, lang, live: make_customer(settings, kb_, lang, live),
         spotter=lambda: Spotter(client, pack, settings, catalog_hint=hint),  # one per call
         checker=checker,
         decider_factory=lambda clock: Decider(pack, settings, clock),
@@ -163,6 +175,8 @@ def create_app(settings=default_settings,
     limiter = RateLimiter(settings.calls_per_ip_hour)
     gate = ConcurrencyGate(settings.max_concurrent)
     factory = deps_factory or (lambda h: build_deps(settings, h))
+    kb_limiter = RateLimiter(settings.kb_uploads_per_ip_day, window_s=KB_WINDOW_S)
+    kb_slots = asyncio.Semaphore(KB_INGEST_SLOTS)
     analyst_budget = AnalystRequestBudget()
     if analyst is None and settings.analyst_agent_id:
         analyst = AnalystClient(settings)
@@ -218,6 +232,76 @@ def create_app(settings=default_settings,
             log.warning("call analyst unavailable (%s)", type(error).__name__)
             raise HTTPException(503, "Call analytics is unavailable") from None
 
+    def _kb_service():
+        try:
+            service = get_deps().kb
+        except Exception as error:
+            log.warning("documents unavailable (%s)", type(error).__name__)
+            service = None
+        if service is None:
+            raise HTTPException(503, "Documents are unavailable right now")
+        return service
+
+    def _kb_error(error: KBError) -> HTTPException:
+        return HTTPException(error.status, {"code": error.code, "message": error.message})
+
+    @app.get("/api/kb/samples")
+    async def kb_samples(request: Request):
+        """The shared, invented sample documents. These are the only documents anyone can list."""
+        if not origin_ok(request):
+            raise HTTPException(403, "Origin is not allowed")
+        service = _kb_service()
+        rows = await asyncio.to_thread(service.store.query, "kb", shared=True)
+        return {"samples": sorted(
+            ({"kb_id": r["id"], "title": r["title"], "pages": r["pages"],
+              "business": r["profile"].get("business", ""),
+              "sample_questions": [q["question"] for q in r.get("questions", [])[:3]]} for r in rows),
+            key=lambda r: r["kb_id"])}
+
+    @app.post("/api/kb")
+    async def upload_kb(request: Request):
+        """One PDF as the raw request body. Returns the document's id once; keep it, it is the only key."""
+        if not origin_ok(request) or request.headers.get("origin") not in origins:
+            raise HTTPException(403, "Origin is not allowed")
+        service = _kb_service()
+        ctype = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if ctype not in ("application/pdf", "application/octet-stream"):
+            raise HTTPException(415, {"code": "not_pdf", "message": "Only PDF files are supported."})
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > settings.kb_max_bytes:
+            raise HTTPException(413, {"code": "too_large", "message": "The file is too large."})
+        ip = client_ip(request.headers.get("x-forwarded-for"),
+                       request.client.host if request.client else None, settings.trusted_proxy_hops)
+        if not kb_limiter.allow(ip):
+            raise HTTPException(429, {"code": "rate_limited", "message":
+                                      f"You can upload {settings.kb_uploads_per_ip_day} documents a day. "
+                                      "Try a sample document, or come back later."})
+        body = bytearray()
+        try:
+            async with asyncio.timeout(KB_BODY_TIMEOUT_S):
+                async for chunk in request.stream():
+                    if len(body) + len(chunk) > settings.kb_max_bytes:
+                        raise HTTPException(413, {"code": "too_large", "message": "The file is too large."})
+                    body.extend(chunk)
+        except TimeoutError:
+            raise HTTPException(408, {"code": "timeout", "message": "The upload took too long."}) from None
+        try:
+            async with kb_slots:
+                return await service.ingest(bytes(body), request.headers.get("x-filename", "")[:120])
+        except KBError as error:
+            raise _kb_error(error) from None
+
+    @app.post("/api/kb/forget")
+    async def forget_kb(request: Request):
+        """Delete an uploaded document now. The id travels in the Authorization header, never a URL."""
+        if not origin_ok(request) or request.headers.get("origin") not in origins:
+            raise HTTPException(403, "Origin is not allowed")
+        scheme, _, kb_id = request.headers.get("authorization", "").partition(" ")
+        service = _kb_service()
+        if scheme.lower() != "bearer" or not await service.forget(kb_id):
+            raise HTTPException(404, "Document unavailable")
+        return {"status": "deleted"}
+
     @app.post("/api/actions/{call_id}/{kind}")
     def action(request: Request, call_id: UUID, kind: DraftKind, approval: Approval):
         if not origin_ok(request):
@@ -263,6 +347,7 @@ def create_app(settings=default_settings,
         judge_sent = start.pop("judge_token", None)
         judge = bool(settings.judge_token) and isinstance(judge_sent, str) and hmac.compare_digest(
             judge_sent.encode(), settings.judge_token.encode())
+        kb_id = start.pop("kb_id", None)  # a document key: used once below, never logged or stored
         trusted = harness and start.get("source") == "test"
         if not trusted:
             start.pop("source", None)
@@ -279,16 +364,23 @@ def create_app(settings=default_settings,
                                "retry_after_min": limiter.minutes_until_allowed(ip)})
             return
         try:
-            await _serve_call(ws, call_id, start)
+            kb = None
+            if start.get("mode") == "kb" or kb_id is not None:
+                # An unknown, expired or malformed id is refused the same way: nothing says which.
+                kb = await get_deps().kb.load(kb_id) if get_deps().kb is not None else None
+                if kb is None:
+                    await _refuse(ws, {"reason": "kb_unavailable"})
+                    return
+            await _serve_call(ws, call_id, start, kb)
         finally:
             gate.leave()
 
-    async def _serve_call(ws: WebSocket, call_id: str, start: dict) -> None:
+    async def _serve_call(ws: WebSocket, call_id: str, start: dict, kb=None) -> None:
         deps = get_deps()
         # The public WS route identifies the manager channel. Persistent reads and writes use
         # a server-generated ID so reusing a public route cannot expose a prior call's record.
         record_id = str(uuid4()) if deps.action_store is not None else call_id
-        session = CallSession(call_id, start, ws.send_json, ws.send_bytes, deps, record_id=record_id)
+        session = CallSession(call_id, start, ws.send_json, ws.send_bytes, deps, record_id=record_id, kb=kb)
         if not hub.register(call_id, session):
             await ws.close(code=POLICY_VIOLATION)
             return

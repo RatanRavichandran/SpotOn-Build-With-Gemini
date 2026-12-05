@@ -16,3 +16,4 @@ numpy
 soundfile
 google-cloud-storage
 fpdf2
+pypdf

@@ -20,6 +20,7 @@ from google.genai import types
 from pydantic import ValidationError
 
 from backend.models import CheckResult, Statement
+from agents.checker.kbcheck import build_document_instruction, kb_facts, quote_is_supported
 from agents.checker.prefetch import fetch_facts
 from config.pack import Pack
 
@@ -81,6 +82,8 @@ class CallContext:
     customer_id: str | None
     product_in_focus: str | None
     lang: str  # "en" | "hi-en"
+    kb: object | None = None  # the call's uploaded document (backend.kb.KnowledgeBase), else the store
+    pack: Pack | None = None  # that document's merged pack; None means the Checker's own pack
 
 
 def build_instruction(pack: Pack, lang: str, today: date, direct: bool = False) -> str:
@@ -172,8 +175,10 @@ def _cant_tell(stmt: Statement) -> CheckResult:
 
 class Checker:
     def __init__(self, tools: list[Callable], pack: Pack, settings, runner: Runner | None = None,
-                 timeout_s: float | None = None, clock: Callable[[], float] = time.monotonic):
+                 timeout_s: float | None = None, clock: Callable[[], float] = time.monotonic,
+                 embedder=None):
         self.tools = tools
+        self.embedder = embedder  # query embeddings for document calls (backend.kb.GenaiEmbedder)
         self.pack = pack
         self.settings = settings
         self.timeout_s = settings.check_timeout_s if timeout_s is None else timeout_s
@@ -256,6 +261,8 @@ class Checker:
 
     async def _direct_run(self, stmt: Statement, ctx: CallContext, feedback: str | None = None) -> str:
         """Look the records up in code, then ask the model once for the verdict."""
+        if ctx.kb is not None:
+            return await self._document_run(stmt, ctx, feedback)
         facts = await fetch_facts(stmt, ctx.customer_id, ctx.product_in_focus, self.tools)
         payload = {"statement": {"type": stmt.type, "speaker": stmt.speaker, "text": stmt.text,
                                  "details": stmt.details},
@@ -276,6 +283,31 @@ class Checker:
             raise ValueError("the reply is not a JSON object")
         echo = {"id": stmt.id, "speaker": stmt.speaker, "type": stmt.type, "text": stmt.text,
                 "details": stmt.details}
+        return json.dumps({**verdict, **echo}, ensure_ascii=False)
+
+    async def _document_run(self, stmt: Statement, ctx: CallContext, feedback: str | None = None) -> str:
+        """Passages of the call's own document instead of store records; quotes are verified."""
+        facts = await kb_facts(stmt, ctx.kb, self.embedder)
+        payload = {"statement": {"type": stmt.type, "speaker": stmt.speaker, "text": stmt.text,
+                                 "details": stmt.details}, "passages": facts["passages"]}
+        msg = json.dumps(payload, ensure_ascii=False)
+        if feedback:
+            msg += "\n\n" + feedback
+        config = types.GenerateContentConfig(
+            system_instruction=build_document_instruction(ctx.pack or self.pack, ctx.lang, date.today()),
+            temperature=0.0,
+            response_mime_type="application/json",
+            response_json_schema=VERDICT_SCHEMA,
+            thinking_config=types.ThinkingConfig(thinking_budget=0),
+        )
+        verdict = json.loads(_extract_json(await self._hedged(msg, config)))
+        if not isinstance(verdict, dict):
+            raise ValueError("the reply is not a JSON object")
+        echo = {"id": stmt.id, "speaker": stmt.speaker, "type": stmt.type, "text": stmt.text,
+                "details": stmt.details}
+        merged = CheckResult.model_validate({**verdict, **echo})
+        if merged.result != "CANT_TELL" and not quote_is_supported(merged.sources, facts["passages"]):
+            raise ValueError("every source must quote text copied exactly from one of the passages")
         return json.dumps({**verdict, **echo}, ensure_ascii=False)
 
     # ------------------------------------------------------------------ ADK

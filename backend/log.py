@@ -91,7 +91,7 @@ class CallLogger:
         c = self._get(call_id)
         src = start_msg.get("source")
         mode = start_msg.get("mode")
-        if mode in ("talk", "live"):
+        if mode in ("talk", "live", "kb"):
             c.source = mode
         else:
             c.source = src.strip().lower() if isinstance(src, str) else None

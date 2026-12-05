@@ -4,7 +4,7 @@ export type Side = "rep" | "customer";
 export type Channel = 0 | 1 | 2; // 0 rep, 1 customer, 2 ask
 export type NoiseLevel = "off" | "busy" | "very_busy";
 export type Lang = "en" | "hi-en";
-export type Mode = "replay" | "talk" | "live";
+export type Mode = "replay" | "talk" | "live" | "kb";
 
 export interface StartMessage {
   type: "start";
@@ -13,6 +13,8 @@ export interface StartMessage {
   customer_id: string;
   lang: Lang;
   noise: NoiseLevel;
+  /** Document calls only: the key of the uploaded or sample document. */
+  kb_id?: string;
 }
 
 export type Result = "CORRECT" | "PARTLY_RIGHT" | "WRONG" | "AGAINST_RULES" | "CANT_TELL";
@@ -54,7 +56,7 @@ export interface Note {
 }
 
 /** Reasons the server gives when a call ends (status.state === "ended"). */
-export type EndReason = "busy" | "rate_limited" | "cap" | "disconnect" | "live_failed" | "user" | "error" | "cancelled";
+export type EndReason = "busy" | "rate_limited" | "cap" | "disconnect" | "live_failed" | "kb_unavailable" | "user" | "error" | "cancelled";
 
 export interface Draft {
   kind: "crm_note" | "review_case" | "follow_up";
@@ -78,6 +80,7 @@ export type ServerEvent =
   | { type: "note_update"; note_id: string; status: NoteStatus }
   | { type: "alert"; note: Note; unfixed_s: number }
   | { type: "ask_transcript"; text: string }
+  | { type: "customer"; state: "ready" | "interrupted" | "unavailable"; questions?: string[] }
   | { type: "ask_done"; reason: "complete" | "timeout" | "empty" | "error" | "cancelled" }
   | { type: "status"; state: "live" | "reconnecting" | "ended"; reason: string | null; retry_after_min?: number }
   | { type: "summary"; summary: AfterCall; action?: { call_id: string; token: string } };
@@ -88,7 +91,7 @@ export interface CloseInfo {
   clean: boolean;
 }
 
-export type SocketEvent = ServerEvent | CloseInfo | { type: "ask_audio"; pcm: ArrayBuffer };
+export type SocketEvent = ServerEvent | CloseInfo | { type: "ask_audio"; pcm: ArrayBuffer } | { type: "customer_audio"; pcm: ArrayBuffer };
 
 export interface CallInfo {
   id: string;

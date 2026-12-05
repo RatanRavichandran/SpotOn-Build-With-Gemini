@@ -56,8 +56,10 @@ export class CallSocket {
     this.ws.binaryType = "arraybuffer";
     this.ws.onmessage = (m) => {
       if (m.data instanceof ArrayBuffer) {
-        if (m.data.byteLength > 1 && m.data.byteLength % 2 === 1 && new Uint8Array(m.data)[0] === 3) {
-          this.emit({ type: "ask_audio", pcm: m.data.slice(1) });
+        if (m.data.byteLength > 1 && m.data.byteLength % 2 === 1) {
+          const channel = new Uint8Array(m.data)[0];
+          if (channel === 3) this.emit({ type: "ask_audio", pcm: m.data.slice(1) });
+          else if (channel === 4) this.emit({ type: "customer_audio", pcm: m.data.slice(1) });
         }
         return;
       }

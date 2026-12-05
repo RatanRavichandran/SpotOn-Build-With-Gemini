@@ -38,6 +38,15 @@ class Settings(BaseSettings):
     trusted_proxy_hops: int = 1
     check_timeout_s: float = 7.0
 
+    # Bring-your-own-document (backend/kb.py). Models come from here like every other model.
+    embed_model: str = "text-embedding-005"
+    embed_location: str = "asia-south1"
+    kb_uploads_per_ip_day: int = 5
+    kb_max_bytes: int = 10 * 1024 * 1024
+    kb_max_pages: int = 60
+    kb_max_live: int = 200  # uploaded documents kept at once; more are refused
+    kb_ttl_hours: int = 24
+
     allowed_origin: str = ""
     # Shared secret of the test harness (scripts/replay.py --source test). Empty: nobody can set a source.
     # Secret for judge links (?judge=...): skips the per-client rate limit only. Empty = disabled.

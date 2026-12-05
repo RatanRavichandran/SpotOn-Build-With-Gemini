@@ -38,6 +38,17 @@ class MemoryStore:
     def put(self, collection: str, id: str, doc: dict) -> None:
         self._data.setdefault(collection, {})[id] = doc
 
+    def put_many(self, collection: str, docs: dict[str, dict]) -> None:
+        for id, doc in docs.items():
+            self.put(collection, id, doc)
+
+    def delete(self, collection: str, id: str) -> None:
+        self._data.get(collection, {}).pop(id, None)
+
+    def delete_where(self, collection: str, **eq) -> None:
+        for d in self.query(collection, **eq):
+            self._data[collection].pop(next(k for k, v in self._data[collection].items() if v is d), None)
+
 
 class FirestoreStore:
     def __init__(self, project: str) -> None:
@@ -59,3 +70,23 @@ class FirestoreStore:
 
     def put(self, collection: str, id: str, doc: dict) -> None:
         self._db.collection(collection).document(id).set(doc)
+
+    def put_many(self, collection: str, docs: dict[str, dict]) -> None:
+        items = list(docs.items())
+        for i in range(0, len(items), 400):  # a batch holds at most 500 writes
+            batch = self._db.batch()
+            for id, doc in items[i:i + 400]:
+                batch.set(self._db.collection(collection).document(id), doc)
+            batch.commit()
+
+    def delete(self, collection: str, id: str) -> None:
+        self._db.collection(collection).document(id).delete()
+
+    def delete_where(self, collection: str, **eq) -> None:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        q = self._db.collection(collection)
+        for k, v in eq.items():
+            q = q.where(filter=FieldFilter(k, "==", v))
+        for snap in q.stream():
+            snap.reference.delete()

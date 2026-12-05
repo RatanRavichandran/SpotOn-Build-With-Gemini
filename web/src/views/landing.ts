@@ -3,6 +3,91 @@ import { el } from "../dom";
 import type { RouteContext } from "../router";
 import { liveCaptureSupport, micSupport } from "../audio/capture";
 import type { CallInfo, Lang, NoiseLevel } from "../types";
+import {
+  byodEnabled, forgetUpload, listSamples, pdfProblem, rememberUpload, storedUpload, uploadPdf,
+  type KbSample, type KbSummary, type KbUpload,
+} from "../kb";
+
+type Picked = { kind: "sample"; doc: KbSample } | { kind: "upload"; doc: KbUpload } | null;
+
+function preview(doc: KbSummary): HTMLElement {
+  return el("div", { class: "kb-preview", "aria-live": "polite" },
+    el("strong", {}, doc.title),
+    el("div", { class: "muted small" }, `${doc.pages} page${doc.pages === 1 ? "" : "s"}${doc.business ? ` · ${doc.business}` : ""}`),
+    doc.sample_questions.length
+      ? el("div", { class: "small" }, "The customer may ask, for example:",
+          el("ul", {}, ...doc.sample_questions.map((q) => el("li", {}, q))))
+      : null);
+}
+
+/** The "Bring your own data" card: pick a sample document or upload one PDF, then start. */
+export function byodCard(): HTMLElement {
+  let picked: Picked = null;
+  const start = el("a", { class: "btn primary big disabled", href: "#", "aria-disabled": "true", "data-link": true }, "Start call");
+  const detail = el("div", { class: "kb-detail" });
+  const status = el("p", { class: "small muted", role: "status" });
+  const forget = el("button", { type: "button", class: "btn small hidden" }, "Forget this document");
+  const sampleList = el("div", { class: "kb-samples", role: "radiogroup", "aria-label": "Sample documents" });
+  const file = el("input", { type: "file", accept: "application/pdf,.pdf", "aria-label": "Upload a PDF" });
+
+  const setPicked = (p: Picked) => {
+    picked = p;
+    detail.replaceChildren(...(p ? [preview(p.doc)] : []));
+    forget.classList.toggle("hidden", p?.kind !== "upload");
+    const ready = p !== null;
+    start.classList.toggle("disabled", !ready);
+    start.setAttribute("aria-disabled", String(!ready));
+    start.setAttribute("href", !p ? "#"
+      : callUrl(p.kind === "upload" ? { mode: "kb", doc: "upload", lang: "en" }
+        : { mode: "kb", doc: p.doc.kb_id, t: p.doc.title, lang: "en" }));
+  };
+  start.addEventListener("click", (e) => { if (!picked) e.preventDefault(); });
+
+  const drawSamples = (samples: KbSample[]) => {
+    sampleList.replaceChildren(...(samples.length ? samples.map((s) => {
+      const radio = el("input", { type: "radio", name: "kb-sample", value: s.kb_id });
+      radio.addEventListener("change", () => { file.value = ""; setPicked({ kind: "sample", doc: s }); });
+      return el("label", { class: "kb-sample" }, radio, el("span", {}, s.title, el("span", { class: "muted small" }, ` · ${s.pages} pages`)));
+    }) : [el("span", { class: "muted small" }, "No sample documents are available right now.")]));
+  };
+  listSamples().then(drawSamples, () => drawSamples([]));
+
+  const existing = storedUpload();
+  if (existing) { setPicked({ kind: "upload", doc: existing }); status.textContent = "Your uploaded document from this tab is ready."; }
+
+  file.addEventListener("change", () => {
+    const f = file.files?.[0];
+    if (!f) return;
+    const problem = pdfProblem(f);
+    if (problem) { status.textContent = problem; file.value = ""; return; }
+    sampleList.querySelectorAll<HTMLInputElement>("input").forEach((r) => (r.checked = false));
+    setPicked(null);
+    status.textContent = "Uploading and reading the document… this takes up to a minute.";
+    file.disabled = true;
+    uploadPdf(f).then(
+      (doc) => { rememberUpload(doc); setPicked({ kind: "upload", doc }); status.textContent = "Done. Check that this is what you expected, then start the call."; },
+      (e: unknown) => { file.value = ""; status.textContent = e instanceof Error ? e.message : "The upload failed."; },
+    ).finally(() => { file.disabled = false; });
+  });
+  forget.addEventListener("click", () => {
+    const doc = storedUpload();
+    rememberUpload(null);
+    file.value = "";
+    setPicked(null);
+    status.textContent = "Deleting the document…";
+    (doc ? forgetUpload(doc.kb_id) : Promise.resolve()).then(
+      () => { status.textContent = "The document was deleted."; },
+      () => { status.textContent = "Could not reach the server. The document is deleted automatically within 24 hours."; });
+  });
+
+  return el("section", { class: "card big wide" },
+    el("h2", {}, "Bring your own data"),
+    el("p", { class: "muted" }, "An AI customer phones in and asks questions about a document. You answer as the rep, and Spot On checks what you say against the document."),
+    el("div", { class: "field" }, el("span", { class: "label" }, "Pick a sample document"), sampleList),
+    el("div", { class: "field" }, el("span", { class: "label" }, "Or upload your own PDF"), file,
+      el("span", { class: "muted small" }, "One PDF, up to 10 MB and 60 pages, English. It is read by Google models, kept for up to 24 hours, never shown to anyone else, and you can delete it any time. Do not upload confidential or personal data. Five uploads per visitor per day.")),
+    status, detail, el("div", { class: "kb-actions" }, start, forget));
+}
 
 const LANGS: Array<{ value: Lang; label: string }> = [
   { value: "en", label: "English" },
@@ -106,7 +191,8 @@ export function renderLanding({ root }: RouteContext): void {
           el("p", { class: "muted" }, "Use your microphone and say the lines yourself. Ask mode works here too."),
           langTabs((l) => { talkLang = l; talkLink.setAttribute("href", callUrl(talkParams(talkLang))); }, talkLang),
           el("div", { class: "spacer" }),
-          talkLink)),
+          talkLink),
+        byodEnabled() ? byodCard() : null),
       el("nav", { class: "links" },
         el("a", { href: "/ask", "data-link": true }, "Ask about all calls"),
         el("a", { href: "/results", "data-link": true }, "Results"),

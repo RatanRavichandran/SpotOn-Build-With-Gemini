@@ -78,7 +78,7 @@ class Spotter:
         )
         customer = ", ".join(self.pack.customer_side_types)
         return (
-            "You listen to a live retail sales call and extract statements that can be fact-checked.\n"
+            f"You listen to {self.pack.call_intro} and extract statements that can be fact-checked.\n"
             f"{self.pack.domain_prompt}\n\n"
             "The input may be code-mixed Hindi-English in Roman or Devanagari script.\n\n"
             f"Statement types:\n{types_block}\n\n"
@@ -88,7 +88,8 @@ class Spotter:
             "paraphrasing the speaker in `text`.\n"
             "- Put every identifiable field into `details` (use the key fields above); always set "
             "`details.product_id` when the product can be determined, using the ids above.\n"
-            f"- Turns by the customer yield only {customer}; never emit other types for them.\n"
+            + (f"- Turns by the customer yield only {customer}; never emit other types for them.\n"
+               if customer else "- Turns by the customer never yield statements: return an empty list for them.\n") +
             "- Opinions, questions, greetings and chit-chat are not claims.\n"
             "- For a fragment with no product and no claim by the rep (e.g. babble), return an "
             "empty statements list.\n"

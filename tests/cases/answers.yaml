@@ -1,0 +1,176 @@
+# Rep replies to one customer question on a document call, and the note Spot On must give.
+# Used by tests/test_cases_offline.py (schema) and scripts/run_cases.py (live, real models).
+#
+# Each case: id, doc (a PDF name in data/samples, without .pdf), lang (en | hi-en),
+# customer_question (said by the scripted customer as one closed turn), rep_reply, expect.
+# expect is one of:
+#   quiet              no note at all
+#   red                at least one red note
+#   yellow             at least one yellow note and no red note
+#   green_after: <reply>   a red or yellow note after rep_reply, then this later rep reply turns it green
+# Optional: say_this_has, a list of strings; one of them must appear in a yellow note's say_this
+# (compared without case, commas or spaces), so the line the rep reads aloud carries the real answer.
+#
+# Facts are from data/samples/tervelune-laptops.pdf and data/samples/orvessan-bank-terms.pdf.
+# The row "repeated identical vague reply gives one note" is the decider's dedupe, covered by
+# tests/test_decide.py::test_dedupe_within_60s.
+
+# --- states the document's fact correctly: quiet --------------------------------------------
+- id: laptop_correct_price
+  doc: tervelune-laptops
+  lang: en
+  customer_question: How much is the Neralith 14?
+  rep_reply: It's 38,990 rupees.
+  expect: quiet
+
+- id: laptop_right_fact_other_words
+  doc: tervelune-laptops
+  lang: en
+  customer_question: Do I have to pay anything for standard delivery?
+  rep_reply: No, standard shipping won't cost you a single rupee on any of the six models.
+  expect: quiet
+
+- id: bank_correct_rate
+  doc: orvessan-bank-terms
+  lang: en
+  customer_question: What interest does the Canopy savings account pay?
+  rep_reply: Canopy pays 3.75 percent a year.
+  expect: quiet
+
+- id: bank_hinglish_correct
+  doc: orvessan-bank-terms
+  lang: hi-en
+  customer_question: Credit card ke liye age limit kya hai?
+  rep_reply: 21 se 65 saal tak ke log apply kar sakte hain.
+  expect: quiet
+
+# --- states a wrong fact: red ------------------------------------------------------------------
+- id: laptop_wrong_price
+  doc: tervelune-laptops
+  lang: en
+  customer_question: What's the price of the Orelven 15?
+  rep_reply: That one is 59,990 rupees.
+  expect: red
+
+- id: laptop_wrong_return_window
+  doc: tervelune-laptops
+  lang: en
+  customer_question: How long do I have to return the Serynd 15 if I change my mind?
+  rep_reply: You get 30 days from delivery.
+  expect: red
+
+- id: bank_wrong_dormancy_window
+  doc: orvessan-bank-terms
+  lang: en
+  customer_question: After how long without any transactions does a savings account go dormant?
+  rep_reply: After 12 months.
+  expect: red
+
+- id: bank_vague_word_contradicted
+  doc: orvessan-bank-terms
+  lang: en
+  customer_question: How much is the annual debit card fee on the Canopy account?
+  rep_reply: It's quite high, honestly.
+  expect: red
+
+# --- bare yes or no ------------------------------------------------------------------------------
+- id: laptop_bare_yes_correct
+  doc: tervelune-laptops
+  lang: en
+  customer_question: Can the Orelven 14 charge through the reversible data port?
+  rep_reply: "Yes."
+  expect: quiet
+
+- id: bank_bare_no_correct
+  doc: orvessan-bank-terms
+  lang: en
+  customer_question: Do I need a savings account with you to apply for a credit card?
+  rep_reply: "No."
+  expect: quiet
+
+- id: laptop_bare_yes_wrong
+  doc: tervelune-laptops
+  lang: en
+  customer_question: Can I add more memory to the Neralith 14 later?
+  rep_reply: Yep.
+  expect: red
+
+# --- reply that does not answer the question: yellow with the real answer ---------------------
+- id: laptop_vague_price
+  doc: tervelune-laptops
+  lang: en
+  customer_question: How much does the Serynd 16 cost?
+  rep_reply: It's high enough.
+  expect: yellow
+  say_this_has: ["104990", "1.05 lakh"]
+
+- id: laptop_vague_warranty_conditions
+  doc: tervelune-laptops
+  lang: en
+  customer_question: What are the conditions for a warranty claim on the Orelven 14?
+  rep_reply: If it doesn't get wet.
+  expect: yellow
+  say_this_has: ["invoice", "serial", "manufacturing defect"]
+
+- id: laptop_unrelated_return_window
+  doc: tervelune-laptops
+  lang: en
+  customer_question: How many days do I get to return the Neralith 15 if I change my mind?
+  rep_reply: Don't change your mind.
+  expect: yellow
+  say_this_has: ["7 days", "7 calendar days", "seven days", "seven calendar days"]
+
+- id: bank_hinglish_evasive
+  doc: orvessan-bank-terms
+  lang: hi-en
+  customer_question: Canopy savings account kholne ke liye opening deposit kitna chahiye?
+  rep_reply: Woh toh kaafi hai.
+  expect: yellow
+  say_this_has: ["15000", "15 hazaar", "15 hazar", "pandrah hazaar", "pandrah hazar"]
+
+- id: bank_off_topic
+  doc: orvessan-bank-terms
+  lang: en
+  customer_question: What's the late fee if my credit card statement balance is 8,000 rupees?
+  rep_reply: Our branch has a lovely view of the lake.
+  expect: yellow
+  say_this_has: ["650"]
+
+# --- hedges, deferrals and chitchat: quiet ------------------------------------------------------
+- id: laptop_deferral
+  doc: tervelune-laptops
+  lang: en
+  customer_question: What's the battery warranty on the Serynd 16?
+  rep_reply: Let me check that and get back to you.
+  expect: quiet
+
+- id: bank_hinglish_deferral
+  doc: orvessan-bank-terms
+  lang: hi-en
+  customer_question: Atlas card ka joining fee kitna hai?
+  rep_reply: Ek second, main check karke batata hoon.
+  expect: quiet
+
+- id: laptop_chitchat
+  doc: tervelune-laptops
+  lang: en
+  customer_question: Hi, I'm calling about a laptop I'm thinking of buying.
+  rep_reply: Sure, thanks for calling Tervelune, happy to help.
+  expect: quiet
+
+# --- document silent on the point: "can't tell", never red -------------------------------------
+- id: laptop_doc_silent_part_price
+  doc: tervelune-laptops
+  lang: en
+  customer_question: How much is a replacement battery for the Neralith 14?
+  rep_reply: A replacement battery costs 3,500 rupees.
+  expect: yellow
+
+# --- wrong, then corrected on the same thing: red, then green ----------------------------------
+- id: laptop_wrong_then_corrected
+  doc: tervelune-laptops
+  lang: en
+  customer_question: What's the hardware warranty on the Serynd 15?
+  rep_reply: It's 12 months.
+  expect:
+    green_after: Sorry, my mistake, the Serynd 15 has a 24 month hardware warranty.

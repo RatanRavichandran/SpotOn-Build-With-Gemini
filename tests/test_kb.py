@@ -60,6 +60,17 @@ def test_clean_profile_trims_and_defaults_pages():
     assert [q["page"] for q in qs] == [1, 2]
 
 
+def test_answers_are_kept_only_when_their_quote_is_in_the_document():
+    svc = make_service()
+    out = run(svc.ingest(make_pdf(), "guide.pdf"))
+    qa = out["qa"]
+    assert qa[0] == {"question": "What is the Cove premium?", "answer": "The Cove premium is Rs. 9,990.", "page": 1}
+    assert qa[1]["answer"].startswith("Yes, within 15 days") and qa[1]["page"] == 2  # whitespace-insensitive
+    assert qa[2]["answer"] == ""  # invented quote: no answer shown
+    assert "quote" not in qa[0]
+    assert clean_profile({"questions": [{"question": "q", "answer": "a", "quote": "premium of Rs. 9,990"}]}, 3)[1][0]["answer"] == ""
+
+
 def test_ingest_then_load_and_retrieve():
     svc = make_service()
     out = run(svc.ingest(make_pdf(), "guide.pdf"))

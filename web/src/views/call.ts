@@ -12,7 +12,8 @@ import { pickNoteTurn } from "./turns";
 import type { CallInfo, Lang, Mode, Note, NoiseLevel, ServerEvent, Side } from "../types";
 import { loadCalls } from "./landing";
 import { renderSummary } from "./summary";
-import { storedUpload } from "../kb";
+import { listSamples, storedUpload } from "../kb";
+import { qaPanel } from "./kb-qa";
 
 const END_MESSAGES: Record<string, string> = {
   user: "The call was ended.",
@@ -147,6 +148,12 @@ export function renderCall({ root, query }: RouteContext): View {
   const hintBar = el("p", { class: `notice small${interactive ? "" : " hidden"}` },
     mode === "live" ? "Use headphones. Before holding to ask, mute your microphone in the separate meeting." : HEADPHONES,
     " ", PRIVACY);
+  const qaSlot = el("div", { class: mode === "kb" ? "kb-call-qa" : "hidden" }); // questions with correct answers
+  if (mode === "kb") {
+    const show = (qa: import("../kb").KbQa[] | undefined) => { if (qa?.length) qaSlot.replaceChildren(qaPanel(qa)); };
+    if (upload) show(upload.qa);
+    else listSamples().then((all) => show(all.find((s) => s.kb_id === kbId)?.qa), () => {});
+  }
   const setupCard = el("div", { class: "setup-card" });
   const setupOverlay = el("div", { class: `overlay${interactive ? "" : " hidden"}` }, setupCard);
   const managerLink = el("a", { class: "btn", href: `/manager/${callId}`, target: "_blank", rel: "noopener" }, "Open manager view");
@@ -165,6 +172,7 @@ export function renderCall({ root, query }: RouteContext): View {
       summaryStatus,
       hintBar,
       scriptPanel,
+      qaSlot,
       el("div", { class: "cols" },
         el("section", { class: "col" }, el("h2", {}, "Transcript"), transcript),
         el("section", { class: "col" }, el("h2", {}, "Notes"), notesCol)),

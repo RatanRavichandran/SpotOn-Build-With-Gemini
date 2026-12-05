@@ -22,7 +22,7 @@ from backend.analyst_client import (
 )
 from backend.limits import ConcurrencyGate, RateLimiter, client_ip
 from backend.call import CallDeps, CallSession, ManagerHub
-from backend.kb import KBError
+from backend.kb import KBError, qa_list
 from backend.models import DraftKind
 from config.settings import settings as default_settings
 
@@ -255,7 +255,8 @@ def create_app(settings=default_settings,
         return {"samples": sorted(
             ({"kb_id": r["id"], "title": r["title"], "pages": r["pages"],
               "business": r["profile"].get("business", ""),
-              "sample_questions": [q["question"] for q in r.get("questions", [])[:3]]} for r in rows),
+              "sample_questions": [q["question"] for q in r.get("questions", [])[:3]],
+              "qa": qa_list(r.get("questions", []))} for r in rows),
             key=lambda r: r["kb_id"])}
 
     @app.post("/api/kb")

@@ -185,7 +185,11 @@ Return JSON with:
   recogniser
 - questions: 8 to 12 questions a real customer would ask on a phone call about this document,
   covering prices, limits, eligibility, deadlines, exclusions and conditions. Each has `question`
-  (natural spoken English, one sentence) and `page` (the page the answer is on, an integer).
+  (natural spoken English, one sentence), `page` (the page the answer is on, an integer), `answer`
+  (the correct reply a rep would give, one or two plain sentences, using only what the document
+  says; if the customer's assumption is wrong, say so and give the correct fact) and `quote`
+  (the exact words from the document, copied character for character, that support the answer,
+  under 200 characters, from one line or sentence).
   About a third should carry a wrong assumption the rep could wrongly confirm
   ("so that covers everything, right?"). Never put the answer in the question."""
 
@@ -210,8 +214,9 @@ class GenaiProfiler:
                     "vocab": {"type": "array", "items": {"type": "string"}},
                     "questions": {"type": "array", "items": {
                         "type": "object",
-                        "properties": {"question": {"type": "string"}, "page": {"type": "integer"}},
-                        "required": ["question", "page"]}},
+                        "properties": {"question": {"type": "string"}, "page": {"type": "integer"},
+                                       "answer": {"type": "string"}, "quote": {"type": "string"}},
+                        "required": ["question", "page", "answer", "quote"]}},
                 },
                 "required": ["title", "business", "domain_prompt", "vocab", "questions"]})
         resp = await self._models.generate_content(
@@ -222,8 +227,28 @@ class GenaiProfiler:
         return data
 
 
-def clean_profile(raw: dict, n_pages: int) -> tuple[dict, list[dict]]:
-    """Trim whatever the model returned to the shapes and sizes the rest of the app relies on."""
+def _squash(t: str) -> str:
+    return re.sub(r"\s+", " ", t).strip().lower()
+
+
+def _verified_answer(q: dict, pages: list[str] | None, page: int) -> tuple[str, int]:
+    """The model's answer and its page, only if its quote really appears in the document."""
+    answer, quote = q.get("answer"), q.get("quote")
+    if not pages or not isinstance(answer, str) or not isinstance(quote, str):
+        return "", page
+    needle = _squash(quote)
+    if len(needle) < 8 or not answer.strip():
+        return "", page
+    order = [page] + [i for i in range(1, len(pages) + 1) if i != page]
+    for i in order:
+        if 1 <= i <= len(pages) and needle in _squash(pages[i - 1]):
+            return answer.strip()[:500], i
+    return "", page
+
+
+def clean_profile(raw: dict, n_pages: int, pages: list[str] | None = None) -> tuple[dict, list[dict]]:
+    """Trim whatever the model returned to the shapes and sizes the rest of the app relies on.
+    An answer is kept only when its quote is found in `pages`; without pages no answers are kept."""
     def text(v: Any, n: int) -> str:
         return v.strip()[:n] if isinstance(v, str) else ""
 
@@ -234,11 +259,18 @@ def clean_profile(raw: dict, n_pages: int) -> tuple[dict, list[dict]]:
             continue
         page = q.get("page")
         page = page if isinstance(page, int) and 1 <= page <= n_pages else 1
-        questions.append({"question": text(q["question"], 240), "page": page})
+        answer, page = _verified_answer(q, pages, page)
+        questions.append({"question": text(q["question"], 240), "page": page, "answer": answer})
     profile = {"title": text(raw.get("title"), 80), "business": text(raw.get("business"), 60),
                "domain_prompt": text(raw.get("domain_prompt"), 240),
                "vocab": [v for v in vocab if v][:30]}
     return profile, questions[:MAX_QUESTIONS]
+
+
+def qa_list(questions: list[dict]) -> list[dict]:
+    """Questions with their verified answers, for the browser. An empty answer means none was verified."""
+    return [{"question": q["question"], "answer": q.get("answer", ""), "page": q.get("page", 1)}
+            for q in questions]
 
 
 # ---------------------------------------------------------------------- service
@@ -271,7 +303,7 @@ class KBService:
             raise KBError("processing", "Could not process that document. Try again.", 502) from None
         if len(vectors) != len(chunks):
             raise KBError("processing", "Could not process that document. Try again.", 502)
-        profile, questions = clean_profile(raw_profile, len(pages))
+        profile, questions = clean_profile(raw_profile, len(pages), pages)
         profile["title"] = profile["title"] or _title_from_name(filename)
         kb_id = secrets.token_urlsafe(16)
         await asyncio.to_thread(self._save, kb_id, len(pages), profile, questions, chunks, vectors, False)
@@ -281,7 +313,7 @@ class KBService:
     def summary(profile: dict, pages: int, questions: list[dict]) -> dict:
         return {"title": profile["title"], "pages": pages, "business": profile["business"],
                 "sample_questions": [q["question"] for q in questions[:3]],
-                "question_count": len(questions)}
+                "question_count": len(questions), "qa": qa_list(questions)}
 
     def _live_count(self) -> int:
         return len(self.store.query("kb", shared=False))
@@ -368,7 +400,7 @@ class KBService:
         chunks = chunk_pages(pages)
         vectors, raw = await asyncio.gather(self.embedder.embed([c.text for c in chunks]),
                                             self.profiler.profile(pages))
-        profile, questions = clean_profile(raw, len(pages))
+        profile, questions = clean_profile(raw, len(pages), pages)
         await asyncio.to_thread(self._save, kb_id, len(pages), profile, questions, chunks, vectors, True)
         return {"kb_id": kb_id, **self.summary(profile, len(pages), questions)}
 

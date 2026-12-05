@@ -217,6 +217,14 @@ h1, h2, h3 { margin: 0; }
 .kb-sample { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
 .kb-preview { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--surface); display: flex; flex-direction: column; gap: 4px; }
 .kb-preview ul { margin: 4px 0 0 18px; padding: 0; }
+.kb-viewer { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.kb-frame { width: 100%; height: 420px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.kb-qa { margin-top: 6px; }
+.kb-qa summary, .kb-a summary { cursor: pointer; font-weight: 600; }
+.kb-qa ol { margin: 8px 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.kb-a { margin-top: 2px; }
+.kb-a summary { font-weight: 400; font-size: 0.9em; }
+.kb-a p { margin: 4px 0 0; padding: 6px 10px; border-left: 3px solid var(--line); }
 .kb-actions { display: flex; gap: 12px; align-items: center; }
 .btn.disabled { opacity: .5; pointer-events: none; }
 blockquote.quote { margin: 6px 0 0; padding: 4px 10px; border-left: 3px solid var(--line); font-size: .85rem; color: var(--muted, #555); }

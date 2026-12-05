@@ -2,12 +2,18 @@
 // tab's sessionStorage only, never in a URL, and is sent to the server in headers or the start message.
 const KEY = "spoton.kb";
 
+export interface KbQa {
+  question: string;
+  answer: string; // empty when no answer could be verified against the document
+  page: number;
+}
 export interface KbSummary {
   title: string;
   pages: number;
   business: string;
   sample_questions: string[];
   question_count?: number;
+  qa?: KbQa[];
 }
 export interface KbUpload extends KbSummary {
   kb_id: string;
@@ -30,6 +36,9 @@ export function storedUpload(win: Window = window): KbUpload | null {
     return null; // storage can be blocked
   }
 }
+
+/** A shared sample's PDF, served by the web app itself. */
+export const samplePdfUrl = (kbId: string): string => `/samples/${kbId.replace(/^sample-/, "")}.pdf`;
 
 export function rememberUpload(doc: KbUpload | null, win: Window = window): void {
   try {

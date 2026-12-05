@@ -4,25 +4,42 @@ import type { RouteContext } from "../router";
 import { liveCaptureSupport, micSupport } from "../audio/capture";
 import type { CallInfo, Lang, NoiseLevel } from "../types";
 import {
-  byodEnabled, forgetUpload, listSamples, pdfProblem, rememberUpload, storedUpload, uploadPdf,
+  byodEnabled, forgetUpload, listSamples, pdfProblem, rememberUpload, samplePdfUrl, storedUpload, uploadPdf,
   type KbSample, type KbSummary, type KbUpload,
 } from "../kb";
+import { qaPanel } from "./kb-qa";
 
 type Picked = { kind: "sample"; doc: KbSample } | { kind: "upload"; doc: KbUpload } | null;
 
-function preview(doc: KbSummary): HTMLElement {
+/** The PDF itself, so a visitor can read it. `url` is a shared sample's file or this tab's own upload. */
+function viewer(url: string | null): HTMLElement | null {
+  if (!url) return el("p", { class: "muted small" }, "The preview is not available after the page was reloaded. Choose the file again to read it here.");
+  return el("div", { class: "kb-viewer" },
+    el("iframe", { src: url, title: "The document", class: "kb-frame" }),
+    el("a", { href: url, target: "_blank", rel: "noopener", class: "small" }, "Open the PDF in a new tab"));
+}
+
+function preview(doc: KbSummary, url: string | null): HTMLElement {
   return el("div", { class: "kb-preview", "aria-live": "polite" },
     el("strong", {}, doc.title),
     el("div", { class: "muted small" }, `${doc.pages} page${doc.pages === 1 ? "" : "s"}${doc.business ? ` · ${doc.business}` : ""}`),
-    doc.sample_questions.length
-      ? el("div", { class: "small" }, "The customer may ask, for example:",
-          el("ul", {}, ...doc.sample_questions.map((q) => el("li", {}, q))))
-      : null);
+    viewer(url),
+    doc.qa?.length
+      ? qaPanel(doc.qa)
+      : doc.sample_questions.length
+        ? el("div", { class: "small" }, "The customer may ask, for example:",
+            el("ul", {}, ...doc.sample_questions.map((q) => el("li", {}, q))))
+        : null);
 }
 
 /** The "Bring your own data" card: pick a sample document or upload one PDF, then start. */
 export function byodCard(): HTMLElement {
   let picked: Picked = null;
+  let uploadUrl: string | null = null; // an object URL for this tab's own file; it never leaves the browser
+  const setUploadUrl = (f: File | null) => {
+    if (uploadUrl) URL.revokeObjectURL(uploadUrl);
+    uploadUrl = f ? URL.createObjectURL(f) : null;
+  };
   const start = el("a", { class: "btn primary big disabled", href: "#", "aria-disabled": "true", "data-link": true }, "Start call");
   const detail = el("div", { class: "kb-detail" });
   const status = el("p", { class: "small muted", role: "status" });
@@ -32,7 +49,7 @@ export function byodCard(): HTMLElement {
 
   const setPicked = (p: Picked) => {
     picked = p;
-    detail.replaceChildren(...(p ? [preview(p.doc)] : []));
+    detail.replaceChildren(...(p ? [preview(p.doc, p.kind === "sample" ? samplePdfUrl(p.doc.kb_id) : uploadUrl)] : []));
     forget.classList.toggle("hidden", p?.kind !== "upload");
     const ready = p !== null;
     start.classList.toggle("disabled", !ready);
@@ -46,11 +63,11 @@ export function byodCard(): HTMLElement {
   const drawSamples = (samples: KbSample[]) => {
     sampleList.replaceChildren(...(samples.length ? samples.map((s) => {
       const radio = el("input", { type: "radio", name: "kb-sample", value: s.kb_id });
-      radio.addEventListener("change", () => { file.value = ""; setPicked({ kind: "sample", doc: s }); });
+      radio.addEventListener("change", () => { file.value = ""; setUploadUrl(null); setPicked({ kind: "sample", doc: s }); });
       return el("label", { class: "kb-sample" }, radio, el("span", {}, s.title, el("span", { class: "muted small" }, ` · ${s.pages} pages`)));
     }) : [el("span", { class: "muted small" }, "No sample documents are available right now.")]));
   };
-  listSamples().then(drawSamples, () => drawSamples([]));
+  listSamples().then((s) => drawSamples(Array.isArray(s) ? s : []), () => drawSamples([]));
 
   const existing = storedUpload();
   if (existing) { setPicked({ kind: "upload", doc: existing }); status.textContent = "Your uploaded document from this tab is ready."; }
@@ -62,6 +79,7 @@ export function byodCard(): HTMLElement {
     if (problem) { status.textContent = problem; file.value = ""; return; }
     sampleList.querySelectorAll<HTMLInputElement>("input").forEach((r) => (r.checked = false));
     setPicked(null);
+    setUploadUrl(f);
     status.textContent = "Uploading and reading the document… this takes up to a minute.";
     file.disabled = true;
     uploadPdf(f).then(
@@ -72,6 +90,7 @@ export function byodCard(): HTMLElement {
   forget.addEventListener("click", () => {
     const doc = storedUpload();
     rememberUpload(null);
+    setUploadUrl(null);
     file.value = "";
     setPicked(null);
     status.textContent = "Deleting the document…";

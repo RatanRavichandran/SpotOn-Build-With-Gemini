@@ -20,7 +20,7 @@ async def main() -> None:
                     settings, load_pack("document"))
     for pdf in sorted(ROOT.glob("*.pdf")):
         out = await svc.ingest_sample(f"sample-{pdf.stem}", pdf.read_bytes())
-        print(out["kb_id"], "-", out["title"], f"({out['pages']} pages, {out['question_count']} questions)")
+        print(out["kb_id"], "-", out["title"], f"({out['pages']} pages, {out['question_count']} questions, {sum(1 for q in out['qa'] if q['answer'])} with a verified answer)")
 
 
 if __name__ == "__main__":

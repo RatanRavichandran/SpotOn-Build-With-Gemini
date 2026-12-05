@@ -57,9 +57,14 @@ class FakeProfiler:
         self.raw = raw or {
             "title": "Test Guide", "business": "Acme Health", "domain_prompt": "A health insurer.",
             "vocab": ["Cove", "Sprout"],
-            "questions": [{"question": "What is the Cove premium?", "page": 1},
-                          {"question": "Can I cancel after a week?", "page": 2},
-                          {"question": "So maternity is on every plan, right?", "page": 3}]}
+            "questions": [
+                {"question": "What is the Cove premium?", "page": 3,  # wrong page: found on 1
+                 "answer": "The Cove premium is Rs. 9,990.", "quote": "premium of Rs. 9,990"},
+                {"question": "Can I cancel after a week?", "page": 2,
+                 "answer": "Yes, within 15 days, less a Rs. 250 fee.",
+                 "quote": "refund is the premium  less a fixed Rs. 250 fee"},
+                {"question": "So maternity is on every plan, right?", "page": 3,
+                 "answer": "No, only Horizon.", "quote": "Maternity is on every single plan"}]}
 
     async def profile(self, pages):
         return self.raw

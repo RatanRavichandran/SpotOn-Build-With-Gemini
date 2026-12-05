@@ -236,3 +236,22 @@ def test_document_call_cant_tell_with_no_right_fact_still_gives_a_note(clock):
 def test_store_call_cant_tell_with_no_right_fact_text_is_unchanged(decider):
     note = decider.on_result(_cant_tell(right_fact=None), 0.0)[0]["note"]
     assert note["check"]["right_fact"] == "Nothing in the store data backs this up"
+
+
+def _doc_policy(topic, result="PARTLY_RIGHT"):
+    return chk(type_="POLICY", result=result, details={"product_id": "Serynd 15", "topic": topic},
+               right_fact="The document says otherwise (page 6)")
+
+
+def test_document_pack_dedupes_by_topic_not_by_type(clock):
+    # live: a red note on home pickup, then a non-answer about the diagnostic fee 20 s later on the
+    # same product, gave no second note while the store pack (no POLICY type) keyed both alike
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    assert d.on_result(_doc_policy("warranty home pickup", "WRONG"), 0.0)[0]["note"]["color"] == "red"
+    clock.t = 20.0
+    events = d.on_result(_doc_policy("diagnostic fee"), 20.0)
+    assert [e["type"] for e in events] == ["note"] and events[0]["note"]["color"] == "yellow"
+    clock.t = 30.0
+    assert d.on_result(_doc_policy("diagnostic fee"), 30.0) == []  # the same topic again is still deduped
+    assert d.log_rows[-1]["action"] == "deduped"

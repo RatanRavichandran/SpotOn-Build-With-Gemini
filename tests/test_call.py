@@ -838,3 +838,28 @@ async def test_rep_text_ignored(flag, text, customer):
     assert _drain(h) == [] and h.session._turns.empty()
     if customer:
         assert h.session._customer.texts == []
+
+
+def test_a_document_calls_decider_uses_the_documents_statement_types():
+    """The decider is built with the store pack; on a document call it must dedupe by the document
+    pack's key fields (the claim's topic), or every POLICY note shares one key and a second note
+    on another topic within a minute is dropped (live: a non-answer after a warranty answer)."""
+    class FakeKB:
+        def pack_for(self, kb):
+            return load_pack("document")
+
+    class Doc:
+        profile: dict = {}
+
+    deps = CallDeps(spotter=FakeSpotter, spotter_for=lambda pack, hint: FakeSpotter(), checker=FakeChecker(),
+                    decider_factory=lambda clock: Decider(PACK, settings, clock),
+                    live_factory=FakeLive(), settings=settings, kb=FakeKB())
+
+    async def nothing(_):
+        pass
+
+    session = CallSession("c-doc", {"type": "start", "mode": "kb", "lang": "en"}, nothing, nothing, deps, kb=Doc())
+    assert session._decider.kb is True
+    assert session._decider.pack.statement_types["POLICY"].key_fields == ["topic"]
+    store = CallSession("c-store", START, nothing, nothing, deps)
+    assert store._decider.pack is PACK

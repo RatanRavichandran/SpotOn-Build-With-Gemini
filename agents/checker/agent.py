@@ -294,7 +294,8 @@ class Checker:
         if feedback:
             msg += "\n\n" + feedback
         config = types.GenerateContentConfig(
-            system_instruction=build_document_instruction(ctx.pack or self.pack, ctx.lang, date.today()),
+            system_instruction=build_document_instruction(ctx.pack or self.pack, ctx.lang, date.today(),
+                                                          non_answer=stmt.details.get("non_answer") is True),
             temperature=0.0,
             response_mime_type="application/json",
             response_json_schema=VERDICT_SCHEMA,

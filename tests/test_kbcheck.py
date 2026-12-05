@@ -98,6 +98,57 @@ def test_document_pack_keeps_types_and_only_takes_words_from_the_profile():
     assert "retrieved" in build_document_instruction(merged, "en", __import__("datetime").date.today())
 
 
+def _doc_instruction(non_answer=False):
+    return build_document_instruction(load_pack("document"), "en", __import__("datetime").date.today(),
+                                      non_answer=non_answer)
+
+
+def test_a_reply_that_does_not_answer_the_question_is_partly_right_with_the_real_answer():
+    system = _doc_instruction(non_answer=True)
+    rule = system[system.index("non_answer"):]
+    assert "PARTLY_RIGHT" in rule and "HIGH" in rule
+    assert "right_fact" in rule and "say_this" in rule
+    assert "never WRONG" in rule
+    # the old escape hatch that let "It's high enough." go quiet is gone
+    assert "cannot be judged" not in system
+
+
+def test_the_non_answer_rule_is_only_given_for_a_non_answer(monkeypatch):
+    # in every check's instructions it turned correct claims WRONG in live runs
+    assert "NON-ANSWERS: this statement" not in _doc_instruction()
+    kb, pack, checker = setup()
+    seen = []
+
+    async def fake(msg, config):
+        seen.append(config.system_instruction)
+        return reply("PARTLY_RIGHT", "The refund is the premium less a fixed Rs. 250 fee")
+
+    monkeypatch.setattr(checker, "_hedged", fake)
+    ctx = CallContext(None, None, "en", kb=kb, pack=pack)
+    vague = Statement(id="s-0002", speaker="rep", type="POLICY", turn_id="t1", t_spoken_end=1.0,
+                      text='The cancellation fee is: "Not much."', details={"topic": "fee", "non_answer": True})
+    run(checker.check(stmt(), ctx))
+    res = run(checker.check(vague, ctx))
+    assert "NON-ANSWERS: this statement" not in seen[0] and "NON-ANSWERS: this statement" in seen[1]
+    assert res.result == "PARTLY_RIGHT"
+
+
+def test_a_vague_word_the_document_contradicts_is_still_wrong():
+    system = _doc_instruction()
+    assert 'calling a fee "high" when the document says it is' in system
+
+
+def test_a_deferral_is_still_not_a_claim():
+    system = _doc_instruction()
+    assert "let me check" in system and "get back to you" in system and "not a claim" in system
+
+
+def test_the_spotter_writes_a_non_answer_as_the_thing_asked_about():
+    doc = Spotter(None, load_pack("document"), Settings())._system
+    assert 'The <thing asked about> is: "<rep\'s words>"' in doc
+    assert "non_answer" in doc and "true" in doc
+
+
 def test_nova_prompts_are_unchanged_by_the_document_work():
     pack = load_pack("electronics")
     system = Spotter(None, pack, Settings())._system

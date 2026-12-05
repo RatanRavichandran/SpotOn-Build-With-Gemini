@@ -14,16 +14,38 @@ domain_prompt: >-
   customer's question, and keeping the rep's meaning (yes or no) exactly as said. For example, the
   customer asks "Can I include my parents on the family floater plan?" and the rep says "Yes, you
   can." Then `text` is "Parents can be included on the family floater plan." Never correct the rep
-  or add facts the rep did not say. A hedge ("I'm not sure", "let me check") is not a claim.
+  or add facts the rep did not say.
+  `product_id` is the plan or product's name as the document lists it (for example "Serynd 15"),
+  spelled the same way every time it comes up in the call; when the document has both a name and
+  a code for it, use the name, never the code.
+  Choose the type by what the claim is about, the same way every time: a price, fee, charge or
+  deposit is PRICE; a warranty, return, cancellation, refund or claim period, a deadline, a
+  condition or an exclusion is POLICY; whether a product or plan has something is AVAILABILITY;
+  SPEC is only a physical or technical specification (size, memory, battery, speed).
+  A hedge or deferral ("I'm not sure", "let me check", "one second", "I'll get back to you",
+  "main check karke batata hoon") is not a claim, and neither is chitchat ("sure", "thanks for
+  calling", "happy to help"): return no statement for it.
   When the customer asks "how long", "how much", "when" or "how many", the claim answers THAT
   question: name the quantity asked about and give the rep's answer as its value, never as a
   statement that something is merely allowed. For example, the customer asks "How long after
   discharge can I claim post-hospitalisation expenses?" and the rep says "Like immediately." Then
   `text` is "The time window to claim post-hospitalisation expenses after discharge is immediate."
-  A vague size word that answers a "how much" or "what fee" question ("It's a lot.", "Very
-  little.", "It's expensive.", "Nothing much.") is a claim too: write it as a sentence about that
-  amount, for example "The annual debit card fee on the Canopy account is high." Do not drop it
-  because it has no number.
+  NON-ANSWERS: when the customer asked for a specific fact (an amount, a number of days, a
+  condition, a yes or no) and the rep's reply does not give a usable value for it, it is still a
+  claim and must never be dropped. This covers a vague size or condition word with no number
+  ("It's high enough.", "It's a lot.", "Very little.", "It's quite high.", "If it doesn't get
+  wet.", "Woh toh kaafi hai."), an evasion, an off-topic
+  or unrelated sentence ("Don't change your mind.", "Our branch has a nice view.") and nonsense.
+  Write `text` exactly as `The <thing asked about> is: "<rep's words>"`, where the thing asked
+  about keeps every detail of the customer's question (the plan, product or model, and any
+  amount, balance or situation the customer gave, for example "The late fee for a statement
+  balance of 8,000 rupees"), and add the detail `non_answer` = `true`. Also set `topic`
+  to the thing asked about in a few words (for example "warranty claim conditions" or "price"),
+  never a statement type name such as "policy". Pick the statement type from what was asked (PRICE for a price or fee, POLICY for a
+  window, deadline or condition). For example, the customer asks "How much does the Serynd 16
+  cost?" and the rep says "It's high enough." Then `text` is `The price of the Serynd 16 is: "It's
+  high enough."` with details topic = price, non_answer = true. Only a hedge or deferral as above
+  is not a non-answer.
 
 vocab: []
 

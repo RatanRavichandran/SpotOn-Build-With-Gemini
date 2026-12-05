@@ -41,7 +41,32 @@ def quote_is_supported(sources, passages: list[dict]) -> bool:
     return False
 
 
-def build_document_instruction(pack: Pack, lang: str, today: date) -> str:
+# Added to the checker's instructions only for a statement the spotter marked non_answer: in the
+# instructions of every check it made ordinary correct claims come back WRONG (live A/B, Dec 2026).
+NON_ANSWER_RULE = """   NON-ANSWERS: this statement has non_answer = true and its text reads
+   `The <thing asked about> is: "<rep's words>"`. It is the rep's reply to a customer who asked
+   for that thing, and the reply gave no usable value for it (a vague word, an evasion, an
+   off-topic or nonsense sentence). First compare the rep's words with the document's value: a
+   size word that the value contradicts is WRONG ("quite high", "expensive" or "a lot" when the
+   document says Rs. 0, none or free; "free", "nothing" or "very little" when it gives a real
+   amount). That is the only way a non-answer is WRONG: any amount above zero never contradicts
+   "a lot", "high", "enough" or "kaafi". An off-topic, unrelated or nonsense sentence states no
+   value, so nothing can contradict it. A vague condition ("if it doesn't get wet") that agrees
+   with part of the document, or that the document does not address, is not a contradiction even
+   when it leaves conditions out. Otherwise the result is PARTLY_RIGHT, never WRONG and never
+   CORRECT: the rep left out the fact the customer needed. Find the document's real answer to what
+   was asked: put it in right_fact with the page, and make say_this the rep giving that whole
+   answer in one sentence, not only the part the rep touched on (for example "The Serynd 16 costs
+   Rs. 1,04,990.", or for the conditions of a claim, every condition the document states). Quote
+   the passage that holds it and set seriousness HIGH. If the passages do not hold the answer, the
+   result is CANT_TELL with seriousness HIGH.
+"""
+
+
+def build_document_instruction(pack: Pack, lang: str, today: date, non_answer: bool = False) -> str:
+    """The checker's instructions for one statement on a document call. `non_answer`: the
+    statement is a reply that gave no usable value for what the customer asked."""
+    non_answer_rule = NON_ANSWER_RULE if non_answer else ""
     types = "\n".join(f"- {name} (seriousness {spec.seriousness})"
                       for name, spec in pack.statement_types.items())
     say_lang = ("Hinglish (Hindi written in Latin script mixed with English, as the rep speaks)"
@@ -72,9 +97,8 @@ How to decide:
    number of days to claim.
    A vague size word ("a lot", "high", "expensive", "very little", "cheap") is WRONG when the
    document's value clearly contradicts it: calling a fee "high" when the document says it is
-   Rs. 0, none or free, or "free" or "low" when the document gives a large amount. Otherwise a
-   vague word alone cannot be judged, so do not call it WRONG.
-3. If the passages do not say, the result is CANT_TELL. A document that does not mention
+   Rs. 0, none or free, or "free" or "low" when the document gives a large amount.
+{non_answer_rule}3. If the passages do not say, the result is CANT_TELL. A document that does not mention
    something never makes a statement WRONG, and neither does a passage saying a detail is "not
    stated", "not provided" or "not supplied": that means the document cannot settle the claim, so
    it is CANT_TELL. WRONG needs a passage that states something different. Also use CANT_TELL when

@@ -154,6 +154,10 @@ def test_detail_coercion_allow_list():
     assert d("storage", "256") == 256
     assert d("storage", "²") == "²"
     assert d("product_id", "123") == "123"
+    # a reply that gave no usable value for what the customer asked (document calls)
+    assert d("non_answer", "true") is True
+    assert d("non_answer", "True") is True
+    assert d("non_answer", "false") is False
 
 
 async def _coro(v):

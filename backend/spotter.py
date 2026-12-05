@@ -21,9 +21,14 @@ log = logging.getLogger(__name__)
 # Only these detail keys are coerced to int; every other key stays a string verbatim.
 NUMERIC_KEYS = frozenset({"storage", "price", "amount", "months", "count",
                           "battery_mah", "return_days", "warranty_months"})
+# Yes/no detail keys. non_answer: on a document call, the rep's reply gave no usable value for
+# what the customer asked (see config/packs/document.yaml).
+BOOL_KEYS = frozenset({"non_answer"})
 
 
 def _coerce(key: str, value: str):
+    if key in BOOL_KEYS:
+        return value.strip().lower() in ("true", "yes", "1")
     if key not in NUMERIC_KEYS:
         return value
     cleaned = re.sub(r"[,\s₹$]|rs\.?|inr", "", value.strip(), flags=re.I)

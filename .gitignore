@@ -12,3 +12,6 @@ runs/
 web/public/noise/babble.wav
 web/public/noise/pa.wav
 web/public/noise/music.wav
+runs-staging/
+web/.env.local
+runs-staging-*

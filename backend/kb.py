@@ -14,6 +14,7 @@ import asyncio
 import io
 import json
 import logging
+import math
 import re
 import secrets
 import time
@@ -23,6 +24,8 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from backend.tables import COLUMNS
+
 log = logging.getLogger(__name__)
 
 CHUNK_CHARS = 2000  # about 500 tokens; big enough that a table row stays with its header
@@ -30,6 +33,7 @@ CHUNK_OVERLAP = 400
 MIN_TEXT_CHARS = 200  # a PDF with less text than this has nothing to check against (scanned)
 PROFILE_INPUT_CHARS = 120_000
 TOP_K = 5
+RRF_K = 10  # reciprocal rank fusion constant: small, so the top of each ranking counts most
 CACHE_TTL_S = 600.0
 CACHE_MAX = 64
 EMBED_BATCH = 24
@@ -69,12 +73,41 @@ class KnowledgeBase:
     shared: bool = False
     pack: Any = None  # the call's merged Pack, built once by KBService.pack_for
     loaded_at: float = field(default_factory=time.monotonic)
+    _tokens: list[set[str]] | None = field(default=None, repr=False)
+    _idf: dict[str, float] = field(default_factory=dict, repr=False)
 
-    def top(self, vec: list[float], k: int = TOP_K) -> list[tuple[Chunk, float]]:
+    def top(self, vec: list[float], k: int = TOP_K, query: str = "") -> list[tuple[Chunk, float]]:
+        """The k best passages. Meaning alone misses a name or number in a long list (many rows say
+        "cabins", only one names the company), so when the query text is given the passages that share
+        its rare words are ranked too and the two rankings are merged (reciprocal rank fusion)."""
         q = _unit(np.asarray(vec, dtype=np.float32))
         scores = self.matrix @ q
-        order = np.argsort(-scores)[:k]
-        return [(self.chunks[i], float(scores[i])) for i in order]
+        dense = [int(i) for i in np.argsort(-scores)[:max(k * 2, 10)]]
+        lexical = self._lexical(query, max(k * 2, 10)) if query else []
+        if not lexical:
+            return [(self.chunks[i], float(scores[i])) for i in dense[:k]]
+        fused: dict[int, float] = {}
+        for ranking in (dense, lexical):
+            for rank, i in enumerate(ranking):
+                fused[i] = fused.get(i, 0.0) + 1.0 / (RRF_K + rank)
+        best = sorted(fused, key=lambda i: -fused[i])[:k]
+        return [(self.chunks[i], float(scores[i])) for i in best]
+
+    def _lexical(self, query: str, n: int) -> list[int]:
+        if self._tokens is None:
+            self._tokens = [set(_words(c.text)) for c in self.chunks]
+            df: dict[str, int] = {}
+            for toks in self._tokens:
+                for t in toks:
+                    df[t] = df.get(t, 0) + 1
+            total = len(self._tokens)
+            # a word in more than half of the passages (a column name, "the") says nothing about which one
+            self._idf = {t: math.log(1 + total / c) for t, c in df.items() if c <= total / 2 or total < 4}
+        want = [t for t in set(_words(query)) if t in self._idf]
+        if not want:
+            return []
+        scored = [(sum(self._idf[t] for t in want if t in toks), i) for i, toks in enumerate(self._tokens)]
+        return [i for sc, i in sorted(scored, key=lambda x: (-x[0], x[1]))[:n] if sc > 0]
 
 
 class Embedder(Protocol):
@@ -83,6 +116,10 @@ class Embedder(Protocol):
 
 class Profiler(Protocol):
     async def profile(self, pages: list[str]) -> dict: ...
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) >= 3]
 
 
 def _unit(v: np.ndarray) -> np.ndarray:
@@ -107,13 +144,33 @@ def extract_pages(data: bytes, *, max_bytes: int, max_pages: int) -> list[str]:
         n = len(reader.pages)
         if n > max_pages:
             raise KBError("too_many_pages", f"The PDF has {n} pages; the limit is {max_pages}.", 413)
-        pages = [(p.extract_text() or "").strip() for p in reader.pages]
+        pages = _page_texts(reader)
     except KBError:
         raise
     except (PyPdfError, ValueError, KeyError, OSError, RecursionError):
         raise KBError("unreadable", "Could not read that PDF.") from None
     if sum(len(p) for p in pages) < MIN_TEXT_CHARS:
         raise KBError("no_text", "That PDF has no readable text (is it a scan?).")
+    return pages
+
+
+def _page_texts(reader) -> list[str]:
+    """Page text with tables kept as rows of `cell | cell`. Falls back to plain extraction if the
+    layout reading fails or loses text, so a strange PDF never gets worse than before."""
+    from backend.tables import Carry, structure_page
+
+    carry = Carry()
+    pages: list[str] = []
+    for p in reader.pages:
+        plain = (p.extract_text() or "").strip()
+        try:
+            layout = p.extract_text(extraction_mode="layout") or ""
+            text = structure_page(layout, carry).strip()
+            if len(re.sub(r"\W", "", text)) < 0.8 * len(re.sub(r"\W", "", plain)):
+                text = plain  # the layout reading dropped text: keep the plain one
+        except Exception:  # noqa: BLE001 - any parsing oddity falls back to plain text
+            text = plain
+        pages.append(text)
     return pages
 
 
@@ -126,13 +183,18 @@ def chunk_pages(pages: list[str]) -> list[Chunk]:
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         buf = ""
         buf_heading = heading
+        columns = ""  # the table's column names; every passage of the table repeats them
         for ln in lines:
             if _HEADING.match(ln) and not ln.endswith("."):
                 heading = ln
+            if ln.startswith(COLUMNS):
+                columns = ln
             if buf and len(buf) + len(ln) + 1 > CHUNK_CHARS:
                 out.append(Chunk(buf, number, buf_heading))
                 tail = buf[-CHUNK_OVERLAP:]
                 buf = tail[tail.find(" ") + 1:] if " " in tail else tail
+                if columns and " | " in ln and not buf.lstrip().startswith(COLUMNS):
+                    buf = f"{columns}\n{buf}"
                 buf_heading = heading
             if not buf:
                 buf_heading = heading
@@ -228,7 +290,7 @@ class GenaiProfiler:
 
 
 def _squash(t: str) -> str:
-    return re.sub(r"\s+", " ", t).strip().lower()
+    return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()  # as the quote check does: table bars and punctuation do not count
 
 
 def _verified_answer(q: dict, pages: list[str] | None, page: int) -> tuple[str, int]:

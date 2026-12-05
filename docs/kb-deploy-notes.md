@@ -31,6 +31,28 @@ no-traffic revision with no change in found, false alarms and latency; rollback 
 `gcloud run services update-traffic spot-on-api --to-revisions=spot-on-api-00007-9ms=100`.
 Deploy the backend first, verify `/api/kb/samples` and one document call, then set `VITE_ENABLE_BYOD=true`.
 
+## Tables (5 Dec, after the first tester call)
+
+Long tables were read badly: each row became one run of words (columns blurred), a wrapped cell became a stray
+line, the column names were only on the first page, and meaning-only search could not find a company name among
+hundreds of rows that all say the same category. What changed (`backend/tables.py`, no document-specific rules):
+- layout-mode extraction; columns from the gaps that are empty on every row of a table; rows written `a | b | c`;
+  wrapped cells rejoined; a `Columns:` line repeated on every passage of a table, carried to later pages that have
+  no header of their own when the column count matches; plain text is used if the layout reading loses any text.
+- retrieval merges meaning search with a rare-word match (reciprocal rank fusion), so a name or number is found.
+- the checker is told to quote the whole row and name the column, because a quote that joins a column name to a
+  cell is not text in the document and is rejected.
+- a correct restatement now turns a document note green when it cites the same passage (document calls have no
+  product id, so the old rule never fired).
+
+Checked on a 23-page, 829-row vendor list (kept out of the repo): 828 rows split into exactly the five columns; no
+word lost on it or on the four samples. Same claim-level evaluation, three runs after the change (the runs differ
+by one or two claims, so read them as a range): mistakes found 34-35/36 (was 33/36), correct claims wrongly flagged
+1-2/34 (was 1/34), claims the document does not cover left quiet 6-7/10 (was 8/10). Quotes rejected as not verbatim:
+3, then 1, then 0 across the runs. Known limits: a row with an empty cell in a table with no blank lines between rows
+can be merged into the row above; two cells that touch in the PDF stay one cell; the "not stated" claims remain the
+weakest case.
+
 ## Honest limits to keep in the README
 
 - Documents are session-private by an unguessable key, not account-level security: anyone who learns a key

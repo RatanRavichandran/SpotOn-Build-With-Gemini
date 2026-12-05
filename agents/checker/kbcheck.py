@@ -27,7 +27,7 @@ async def kb_facts(stmt: Statement, kb, embedder) -> dict:
     vec = (await embedder.embed([query], query=True))[0]
     passages = [{"text": c.text, "page": c.page, "section": c.heading,
                  "source": {"from": "document", "record": f"p{c.page}"}}
-                for c, _ in kb.top(vec)]
+                for c, _ in kb.top(vec, query=query)]
     return {"passages": passages}
 
 
@@ -71,6 +71,14 @@ How to decide:
    stated", "not provided" or "not supplied": that means the document cannot settle the claim, so
    it is CANT_TELL. WRONG needs a passage that states something different. Also use CANT_TELL when
    the right passage might not be among those given.
+   Tables: a table row is written `cell | cell | cell` and the column names are on the nearest
+   `Columns:` line above it. A value belongs to the column at its position, so read each row
+   against those names and never take a value from another row or column. If the row you need is
+   not among the passages, or its cell is empty, the result is CANT_TELL. When a fact comes from
+   a table, quote the whole row exactly as written (its cells separated by ` | `, even if that is
+   longer than 25 words) and name the column in `field`. Never join a column name from the
+   `Columns:` line (or a card, plan or product name from the header row) with a cell in a quote:
+   that text does not exist in the document and the quote will be rejected.
 4. Every result other than CANT_TELL needs at least one source:
    {{"from": "document", "record": "p<page>", "field": <section or topic>, "value": <a short
    verbatim quote, at most 25 words, copied exactly from a passage>}}. Use the record shown on that
@@ -98,5 +106,5 @@ def make_document_tool(kb, embedder):
         vec = embedder.embed_sync([str(query)[:500]], query=True)[0]
         return {"passages": [{"text": c.text, "page": c.page, "section": c.heading,
                               "source": {"from": "document", "record": f"p{c.page}"}}
-                             for c, _ in kb.top(vec)]}
+                             for c, _ in kb.top(vec, query=str(query)[:500])]}
     return search_document

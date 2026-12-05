@@ -66,6 +66,10 @@ How to decide:
    missing. WRONG: a passage contradicts it (a different number, limit, period or condition).
    AGAINST_RULES: it breaks a rule or condition the document states (for example offering a
    benefit the document says does not apply to that plan).
+   When the statement gives a window, period, limit or amount ("immediately", "a week", "about
+   500"), compare that value with the document's. A different value is WRONG even though the thing
+   it describes is not forbidden: "you can claim immediately" is WRONG if the document gives a
+   number of days to claim.
 3. If the passages do not say, the result is CANT_TELL. A document that does not mention
    something never makes a statement WRONG, and neither does a passage saying a detail is "not
    stated", "not provided" or "not supplied": that means the document cannot settle the claim, so

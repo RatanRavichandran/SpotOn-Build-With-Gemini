@@ -2,29 +2,51 @@
    Extracted from https://instalanding.ai/demos/hearthly-home-care.html
    Fonts (Google Fonts): Instrument Sans 400-700 (everything), Instrument Serif italic (one word per heading, signatures) */
 :root {
-  /* Color · core */
-  --hy-bg: #F6F2EA;
-  --hy-ink: #14130F;
-  --hy-dark: #0F1714;
-  --hy-marker: #F1DD9A;
+  color-scheme: light;
+  /* Color · core (Google-style light set; the dark set below redefines every colour token) */
+  --hy-bg: #FFFFFF;
+  --hy-surface: #F8F9FA;
+  --hy-soft: #F1F3F4;
+  --hy-ink: #202124;
+  --hy-muted: #5F6368;
+  --hy-line: #DADCE0;
+  --hy-outline: #747775;
+  --hy-focus: #1967D2;
+  --hy-dark: #202124;
+  --hy-marker: #D3E3FD;
 
-  /* Color · tones */
-  --hy-ember: #E8693C;
-  --hy-sage: #B9D3B0;
-  --hy-amber: #F2B544;
-  --hy-sky: #9CC6DC;
-  --hy-pine: #1F4D43;
+  /* Color · tones (Google core colours; fills and plates, never text on white) */
+  --hy-ember: #EA4335;
+  --hy-amber: #FBBC04;
+  --hy-sage: #34A853;
+  --hy-sky: #4285F4;
+  --hy-pine: #1967D2;
 
-  /* Color · derived */
-  --hy-muted: color-mix(in oklab, var(--hy-ink) 60%, var(--hy-bg));
-  --hy-line: color-mix(in oklab, var(--hy-ink) 12%, var(--hy-bg));
-  --hy-soft: color-mix(in oklab, var(--hy-ink) 4.5%, var(--hy-bg));
+  /* Color · accessible text and tint pairs */
+  --hy-blue-text: #1967D2;
+  --hy-red-text: #C5221F;
+  --hy-yellow-text: #A35400; /* #B06000 is 4.3:1 on the yellow tint */
+  --hy-green-text: #137333;
+  --hy-blue-tint: #E8F0FE;
+  --hy-red-tint: #FCE8E6;
+  --hy-yellow-tint: #FEF7E0;
+  --hy-green-tint: #E6F4EA;
+  --hy-rep-bubble: #D3E3FD;
+
+  /* Color · filled roles and what sits on them */
+  --hy-primary: #1967D2;
+  --hy-on-primary: #FFFFFF;
+  --hy-danger: #C5221F;
+  --hy-on-danger: #FFFFFF;
 
   /* Color · night and status */
-  --hy-night: #0B110F;
-  --hy-night-text: #EEE9DF;
-  --hy-live: #2FB67A;
-  --hy-ok: #3FCF8E;
+  --hy-night: #202124;
+  --hy-night-text: #E8EAED;
+  --hy-live: #137333;
+  --hy-ok: #34A853;
+
+  /* Color · accent gradient (our own blend; not a logo) */
+  --hy-gradient: linear-gradient(90deg, #4285F4, #9B72CB, #D96570);
 
   /* Type · families */
   --hy-font-sans: "Instrument Sans", system-ui, sans-serif;
@@ -79,6 +101,81 @@
   --hy-maxw: 1320px;
   --hy-gap: clamp(8px, 1.2vw, 18px);
   --hy-sec: clamp(88px, 10vw, 150px);
+}
+
+/* Dark set: chosen with the footer toggle (data-theme="dark") or by the system when no theme is stored.
+   The two blocks must stay identical (theme.test.ts checks it). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --hy-bg: #131314;
+  --hy-surface: #1E1F20;
+  --hy-soft: #282A2C;
+  --hy-ink: #E3E3E3;
+  --hy-muted: #BDC1C6;
+  --hy-line: #444746;
+  --hy-outline: #8E918F;
+  --hy-focus: #8AB4F8;
+  --hy-dark: #1E1F20;
+  --hy-marker: #2B4A7C;
+  --hy-ember: #F28B82;
+  --hy-amber: #FDD663;
+  --hy-sage: #81C995;
+  --hy-sky: #8AB4F8;
+  --hy-pine: #A8C7FA;
+  --hy-blue-text: #8AB4F8;
+  --hy-red-text: #F28B82;
+  --hy-yellow-text: #FDD663;
+  --hy-green-text: #81C995;
+  --hy-blue-tint: #1F3354;
+  --hy-red-tint: #3C1F1D;
+  --hy-yellow-tint: #3A3217;
+  --hy-green-tint: #1B3324;
+  --hy-rep-bubble: #2B4A7C;
+  --hy-primary: #8AB4F8;
+  --hy-on-primary: #062E6F;
+  --hy-danger: #F28B82;
+  --hy-on-danger: #601410;
+  --hy-night: #1E1F20;
+  --hy-night-text: #E3E3E3;
+  --hy-live: #81C995;
+  --hy-ok: #81C995;
+}
+@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --hy-bg: #131314;
+  --hy-surface: #1E1F20;
+  --hy-soft: #282A2C;
+  --hy-ink: #E3E3E3;
+  --hy-muted: #BDC1C6;
+  --hy-line: #444746;
+  --hy-outline: #8E918F;
+  --hy-focus: #8AB4F8;
+  --hy-dark: #1E1F20;
+  --hy-marker: #2B4A7C;
+  --hy-ember: #F28B82;
+  --hy-amber: #FDD663;
+  --hy-sage: #81C995;
+  --hy-sky: #8AB4F8;
+  --hy-pine: #A8C7FA;
+  --hy-blue-text: #8AB4F8;
+  --hy-red-text: #F28B82;
+  --hy-yellow-text: #FDD663;
+  --hy-green-text: #81C995;
+  --hy-blue-tint: #1F3354;
+  --hy-red-tint: #3C1F1D;
+  --hy-yellow-tint: #3A3217;
+  --hy-green-tint: #1B3324;
+  --hy-rep-bubble: #2B4A7C;
+  --hy-primary: #8AB4F8;
+  --hy-on-primary: #062E6F;
+  --hy-danger: #F28B82;
+  --hy-on-danger: #601410;
+  --hy-night: #1E1F20;
+  --hy-night-text: #E3E3E3;
+  --hy-live: #81C995;
+  --hy-ok: #81C995;
+}
 }
 
 /* Components · scoped under .hy; class names use the hy- prefix */

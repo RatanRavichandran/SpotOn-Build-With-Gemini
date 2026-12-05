@@ -2,20 +2,20 @@
    (the views and tests use them) and mapped onto the system's colours, shapes and motion. */
 :root {
   --bg: var(--hy-bg);
-  --surface: color-mix(in oklab, #fff 62%, var(--hy-bg));
+  --surface: var(--hy-surface);
   --text: var(--hy-ink);
   --muted: var(--hy-muted);
   --line: var(--hy-line);
-  --accent: var(--hy-ink);
-  --rep-bg: var(--hy-amber);
+  --accent: var(--hy-primary);
+  --rep-bg: var(--hy-rep-bubble);
   --rep-fg: var(--hy-ink);
   --cust-bg: var(--hy-soft);
-  --red: #b83e18;
-  --red-bg: color-mix(in oklab, var(--hy-ember) 24%, var(--hy-bg));
-  --yellow: #8a5a00;
-  --yellow-bg: color-mix(in oklab, var(--hy-amber) 34%, var(--hy-bg));
-  --green: #2c6e4a;
-  --green-bg: color-mix(in oklab, var(--hy-sage) 62%, var(--hy-bg));
+  --red: var(--hy-red-text);
+  --red-bg: var(--hy-red-tint);
+  --yellow: var(--hy-yellow-text);
+  --yellow-bg: var(--hy-yellow-tint);
+  --green: var(--hy-green-text);
+  --green-bg: var(--hy-green-tint);
 }
 body { min-height: 100vh; }
 #app { min-height: 100vh; display: flex; flex-direction: column; }

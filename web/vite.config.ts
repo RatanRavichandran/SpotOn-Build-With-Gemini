@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
     ? { target, changeOrigin: true, secure: true, headers: { Origin: origin } }
     : null;
   return {
-    test: { environment: "node", include: ["src/**/*.test.ts"] },
+    test: { environment: "node", include: ["src/**/*.test.ts"], css: { include: [/\.css\?raw$/] } }, // theme.test.ts reads the stylesheets as text
     server: forward
       ? { port: 5174, strictPort: true, proxy: { "/api": forward, "/ws": { ...forward, ws: true } } }
       : {},

@@ -1,3 +1,4 @@
+import { getTheme, setTheme } from "./theme";
 import "./hearthly/hearthly.css";
 import "./styles.css";
 import sprite from "./hearthly/sprite.svg?raw";
@@ -11,6 +12,7 @@ import { renderManager } from "./views/manager";
 import { placeholder } from "./views/placeholder";
 import { renderResults } from "./views/results";
 
+setTheme(getTheme()); // before first paint, so a stored dark choice never flashes light
 captureJudgeToken(); // before routing, so the token never stays in the address bar
 
 // Hearthly (hearthly@1.0.0): the shared icon sprite and the page shell around every view.

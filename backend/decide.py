@@ -5,6 +5,7 @@ from typing import Callable
 from backend.models import CheckResult, Note
 
 NOTHING_BACKS = "Nothing in the store data backs this up"
+NOTHING_BACKS_DOC = "Nothing in the document backs this up"
 
 
 def _hashable(v):
@@ -20,6 +21,7 @@ class Decider:
         self.pack = pack
         self.settings = settings
         self.clock = clock
+        self.kb = False  # set by CallSession on a document call: wording says "document", not "store"
         self.notes: dict[str, Note] = {}
         self.log_rows: list[dict] = []
         self._seq = 0
@@ -59,6 +61,9 @@ class Decider:
             self._log(check, "deduped", None, None, now)
             return []
 
+        if right_fact is not None and self.kb:
+            # a document call keeps the checker's own words and only falls back to the generic line
+            right_fact = check.right_fact.strip() or NOTHING_BACKS_DOC
         if right_fact is not None:
             check = check.model_copy(update={"right_fact": right_fact})
         self._seq += 1

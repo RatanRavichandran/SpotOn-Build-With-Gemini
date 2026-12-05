@@ -171,6 +171,7 @@ class CallSession:
         else:
             self._spotter = deps.spotter()
         self._decider = deps.decider_factory(clock)
+        self._decider.kb = self._pack is not None  # document call: the can't-tell note names the document
         self._logged_rows = 0
         # The AI customer's words arrive in bursts with pauses between them, so its turn ends when the
         # model says it is done (or is interrupted), with a long silence only as a safety net.

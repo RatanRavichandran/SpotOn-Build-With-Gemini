@@ -44,7 +44,7 @@ def judge(case: dict, first: list[dict], later: list[dict]) -> tuple[bool, str]:
     expect = case["expect"]
     if isinstance(expect, dict):
         fixed = {e["note_id"] for e in later if e.get("type") == "note_update" and e.get("status") == "fixed"}
-        ids = {n["id"] for n in notes if n["color"] in ("red", "yellow")}
+        ids = {n["id"] for n in notes if n["color"] == "red"}  # the case means red, then green
         ok = bool(ids) and bool(ids & fixed)
         return ok, f"{got} then {'green' if ids & fixed else 'not fixed'}"
     if expect == "quiet":

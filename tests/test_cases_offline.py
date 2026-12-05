@@ -71,6 +71,7 @@ FIXED = {"type": "note_update", "note_id": "s-0001", "status": "fixed"}
     ({"green_after": "x"}, [note("red")], [FIXED], True),
     ({"green_after": "x"}, [note("red")], [], False),
     ({"green_after": "x"}, [], [FIXED], False),
+    ({"green_after": "x"}, [note("yellow")], [FIXED], False),  # must start red
 ])
 def test_judge(expect, first, later, ok):
     assert judge({"expect": expect}, first, later)[0] is ok

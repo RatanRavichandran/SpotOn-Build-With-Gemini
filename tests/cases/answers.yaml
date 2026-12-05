@@ -7,7 +7,7 @@
 #   quiet              no note at all
 #   red                at least one red note
 #   yellow             at least one yellow note and no red note
-#   green_after: <reply>   a red or yellow note after rep_reply, then this later rep reply turns it green
+#   green_after: <reply>   a red note after rep_reply, then this later rep reply turns it green
 # Optional: say_this_has, a list of strings; one of them must appear in a yellow note's say_this
 # (compared without case, commas or spaces), so the line the rep reads aloud carries the real answer.
 #
@@ -176,3 +176,11 @@
   rep_reply: It's 12 months.
   expect:
     green_after: Sorry, my mistake, the Serynd 15 has a 24 month hardware warranty.
+
+# --- wrong condition: red ------------------------------------------------------------------------
+- id: laptop_wrong_condition_return
+  doc: tervelune-laptops
+  lang: en
+  customer_question: If I open the laptop and just change my mind, can I still return it?
+  rep_reply: Yes, you can return an opened laptop for a change of mind within the return window.
+  expect: red

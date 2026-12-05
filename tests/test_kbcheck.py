@@ -105,7 +105,7 @@ def _doc_instruction(non_answer=False):
 
 def test_a_reply_that_does_not_answer_the_question_is_partly_right_with_the_real_answer():
     system = _doc_instruction(non_answer=True)
-    rule = system[system.index("non_answer"):]
+    rule = system[system.index("NON-ANSWERS: this statement"):]
     assert "PARTLY_RIGHT" in rule and "HIGH" in rule
     assert "right_fact" in rule and "say_this" in rule
     assert "never WRONG" in rule

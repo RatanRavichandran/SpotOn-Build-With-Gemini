@@ -196,3 +196,27 @@ def test_a_correct_restatement_fixes_a_document_note_citing_the_same_passage(dec
 def test_a_correct_statement_with_no_document_source_fixes_nothing(decider):
     decider.on_result(_doc_chk("WRONG", "ACE CARBO NITRIDERS BENGALURU HEAT TREATMENT"), 0.0)
     assert decider.on_result(chk(result="CORRECT", details={"topic": "x"}), 5.0) == []
+
+
+def _cant_tell(right_fact=""):
+    return chk(type_="PRICE", result="CANT_TELL", seriousness="HIGH", right_fact=right_fact)
+
+
+def test_document_call_cant_tell_says_document_not_store(clock):
+    d = Decider(load_pack("electronics"), settings, clock)
+    d.kb = True
+    note = d.on_result(_cant_tell(), 0.0)[0]["note"]
+    assert "document" in note["check"]["right_fact"].lower()
+    assert "store" not in note["check"]["right_fact"].lower()
+
+
+def test_document_call_keeps_the_checkers_own_right_fact(clock):
+    d = Decider(load_pack("electronics"), settings, clock)
+    d.kb = True
+    note = d.on_result(_cant_tell("The guide does not give a battery price"), 0.0)[0]["note"]
+    assert note["check"]["right_fact"] == "The guide does not give a battery price"
+
+
+def test_store_call_cant_tell_text_is_unchanged(decider):
+    note = decider.on_result(_cant_tell(), 0.0)[0]["note"]
+    assert note["check"]["right_fact"] == "Nothing in the store data backs this up"

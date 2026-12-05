@@ -60,6 +60,35 @@ def test_clean_profile_trims_and_defaults_pages():
     assert [q["page"] for q in qs] == [1, 2]
 
 
+def test_clean_profile_keeps_up_to_three_trimmed_situations():
+    raw = {"situations": ["  screen cracked last week, bought online  ", 7, None, "x" * 300, "",
+                          "third", "fourth"]}
+    profile, _ = clean_profile(raw, n_pages=3)
+    assert profile["situations"] == ["screen cracked last week, bought online", "x" * 240, "third"]
+
+
+def test_clean_profile_without_situations_gives_an_empty_list():
+    assert clean_profile({"title": "T"}, n_pages=1)[0]["situations"] == []
+    assert clean_profile({"situations": "not a list"}, n_pages=1)[0]["situations"] == []
+
+
+def test_situations_are_stored_in_the_profile_and_old_kbs_still_load():
+    raw = {**FakeProfiler().raw, "situations": ["wants to cancel a policy bought ten days ago"]}
+    svc = make_service(profiler=FakeProfiler(raw))
+    out = run(svc.ingest(make_pdf(), "guide.pdf"))
+    kb = run(svc.load(out["kb_id"]))
+    assert kb.profile["situations"] == ["wants to cancel a policy bought ten days ago"]
+    assert out["question_count"] == 3 and "situations" not in out
+    old = make_service()  # a canned profiler with no situations at all
+    oid = run(old.ingest(make_pdf(), "g.pdf"))["kb_id"]
+    meta = old.store.get("kb", oid)
+    meta["profile"].pop("situations", None)  # as a bank stored before situations existed
+    old.store.put("kb", oid, meta)
+    kb = run(old.load(oid))
+    assert kb.profile.get("situations", []) == [] and len(kb.questions) == 3
+    assert old.pack_for(kb).vocab[:2] == ["Cove", "Sprout"]
+
+
 def test_answers_are_kept_only_when_their_quote_is_in_the_document():
     svc = make_service()
     out = run(svc.ingest(make_pdf(), "guide.pdf"))

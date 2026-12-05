@@ -196,3 +196,123 @@ def test_a_correct_restatement_fixes_a_document_note_citing_the_same_passage(dec
 def test_a_correct_statement_with_no_document_source_fixes_nothing(decider):
     decider.on_result(_doc_chk("WRONG", "ACE CARBO NITRIDERS BENGALURU HEAT TREATMENT"), 0.0)
     assert decider.on_result(chk(result="CORRECT", details={"topic": "x"}), 5.0) == []
+
+
+def _cant_tell(right_fact=""):
+    return chk(type_="PRICE", result="CANT_TELL", seriousness="HIGH", right_fact=right_fact)
+
+
+def test_document_call_cant_tell_says_document_not_store(clock):
+    d = Decider(load_pack("electronics"), settings, clock)
+    d.kb = True
+    note = d.on_result(_cant_tell(), 0.0)[0]["note"]
+    assert "document" in note["check"]["right_fact"].lower()
+    assert "store" not in note["check"]["right_fact"].lower()
+
+
+def test_document_call_keeps_the_checkers_own_right_fact(clock):
+    d = Decider(load_pack("electronics"), settings, clock)
+    d.kb = True
+    note = d.on_result(_cant_tell("The guide does not give a battery price"), 0.0)[0]["note"]
+    assert note["check"]["right_fact"] == "The guide does not give a battery price"
+
+
+def test_store_call_cant_tell_text_is_unchanged(decider):
+    note = decider.on_result(_cant_tell(), 0.0)[0]["note"]
+    assert note["check"]["right_fact"] == "Nothing in the store data backs this up"
+
+
+def test_document_call_cant_tell_with_no_right_fact_still_gives_a_note(clock):
+    # live crash: a CANT_TELL with right_fact None raised AttributeError and the reply got no note
+    d = Decider(load_pack("electronics"), settings, clock)
+    d.kb = True
+    events = d.on_result(_cant_tell(right_fact=None), 0.0)
+    assert [e["type"] for e in events] == ["note"]
+    note = events[0]["note"]
+    assert note["color"] == "yellow"
+    assert note["check"]["right_fact"] == "Nothing in the document backs this up"
+
+
+def test_store_call_cant_tell_with_no_right_fact_text_is_unchanged(decider):
+    note = decider.on_result(_cant_tell(right_fact=None), 0.0)[0]["note"]
+    assert note["check"]["right_fact"] == "Nothing in the store data backs this up"
+
+
+def _doc_policy(topic, result="PARTLY_RIGHT"):
+    return chk(type_="POLICY", result=result, details={"product_id": "Serynd 15", "topic": topic},
+               right_fact="The document says otherwise (page 6)")
+
+
+def test_document_pack_dedupes_by_topic_not_by_type(clock):
+    # live: a red note on home pickup, then a non-answer about the diagnostic fee 20 s later on the
+    # same product, gave no second note while the store pack (no POLICY type) keyed both alike
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    assert d.on_result(_doc_policy("warranty home pickup", "WRONG"), 0.0)[0]["note"]["color"] == "red"
+    clock.t = 20.0
+    events = d.on_result(_doc_policy("diagnostic fee"), 20.0)
+    assert [e["type"] for e in events] == ["note"] and events[0]["note"]["color"] == "yellow"
+    clock.t = 30.0
+    assert d.on_result(_doc_policy("diagnostic fee"), 30.0) == []  # the same topic again is still deduped
+    assert d.log_rows[-1]["action"] == "deduped"
+
+
+def _doc_price(product, topic="price"):
+    return chk(type_="PRICE", result="WRONG", details={"product_id": product, "topic": topic},
+               right_fact="The price is different (page 2)")
+
+
+def test_document_pack_keeps_wrong_prices_on_two_products_apart(clock):
+    # review: with key_fields [topic] alone a wrong price on a second model with topic "price"
+    # was deduped away; each product keeps its own note
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    assert [e["type"] for e in d.on_result(_doc_price("Serynd 15"), 0.0)] == ["note"]
+    assert [e["type"] for e in d.on_result(_doc_price("Serynd 16"), 0.0)] == ["note"]
+    assert d.on_result(_doc_price("Serynd 16"), 0.0) == []  # the same product and topic again is deduped
+    # a claim with no topic still keeps products apart
+    assert [e["type"] for e in d.on_result(_doc_price("Neralith 14", topic=None), 0.0)] == ["note"]
+    assert [e["type"] for e in d.on_result(_doc_price("Orelven 14", topic=None), 0.0)] == ["note"]
+
+
+def _quoted(c, quote):
+    from backend.models import Source
+    return c.model_copy(update={"sources": [Source(**{"from": "document", "record": "p4", "field": "q", "value": quote})]})
+
+
+def test_document_call_correct_claim_on_another_topic_does_not_fix_a_note(clock):
+    # review: a red note on warranty claim conditions turned green when the rep then said something
+    # correct about the return window of the same product (fix matched type and product only)
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    red = d.on_result(_quoted(_doc_policy("warranty claim conditions", "WRONG"),
+                              "A valid invoice and matching serial number are required."), 0.0)[0]["note"]
+    assert red["color"] == "red"
+    ok = _quoted(_doc_policy("return window", "CORRECT"), "TC-S15 / TC-S16 | 14 calendar days | 8%")
+    assert d.on_result(ok, 5.0) == []
+    assert d.notes[red["id"]].status == "open" and d.log_rows[-1]["action"] == "quiet"
+
+
+def test_document_call_correct_claim_on_the_same_topic_fixes_the_note(clock):
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    red = d.on_result(_doc_policy("Hardware warranty", "WRONG"), 0.0)[0]["note"]
+    assert d.on_result(_doc_policy("hardware  warranty", "CORRECT"), 5.0) == [
+        {"type": "note_update", "note_id": red["id"], "status": "fixed"}]
+
+
+def test_document_call_same_passage_fixes_even_when_the_topic_is_worded_differently(clock):
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    row = "TC-S15 | 24 months | 12 months | Pickup and return"
+    red = d.on_result(_quoted(_doc_policy("warranty", "WRONG"), row), 0.0)[0]["note"]
+    fixed = d.on_result(_quoted(_doc_policy("hardware warranty period", "CORRECT"), row), 5.0)
+    assert fixed == [{"type": "note_update", "note_id": red["id"], "status": "fixed"}]
+
+
+def test_document_call_same_topic_on_another_product_fixes_nothing(clock):
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    d.on_result(_doc_policy("hardware warranty", "WRONG"), 0.0)
+    other = chk(type_="POLICY", result="CORRECT", details={"product_id": "Serynd 16", "topic": "hardware warranty"})
+    assert d.on_result(other, 5.0) == []

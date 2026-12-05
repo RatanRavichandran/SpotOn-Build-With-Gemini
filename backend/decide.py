@@ -5,6 +5,7 @@ from typing import Callable
 from backend.models import CheckResult, Note
 
 NOTHING_BACKS = "Nothing in the store data backs this up"
+NOTHING_BACKS_DOC = "Nothing in the document backs this up"
 
 
 def _hashable(v):
@@ -20,6 +21,7 @@ class Decider:
         self.pack = pack
         self.settings = settings
         self.clock = clock
+        self.kb = False  # set by CallSession on a document call: wording says "document", not "store"
         self.notes: dict[str, Note] = {}
         self.log_rows: list[dict] = []
         self._seq = 0
@@ -59,6 +61,10 @@ class Decider:
             self._log(check, "deduped", None, None, now)
             return []
 
+        if right_fact is not None and self.kb:
+            # a document call keeps the checker's own words and only falls back to the generic line
+            # the checker may send no right_fact at all on CANT_TELL: None is the same as empty
+            right_fact = (check.right_fact or "").strip() or NOTHING_BACKS_DOC
         if right_fact is not None:
             check = check.model_copy(update={"right_fact": right_fact})
         self._seq += 1
@@ -132,6 +138,9 @@ class Decider:
                 and note.color in ("red", "yellow")
                 and c.type == check.type
                 and c.details.get("product_id") == product
+                # a document call names a product on every claim: a correct claim about one topic
+                # (its return window) must not fix a note on another topic (its warranty claims)
+                and (not self.kb or _same_topic(c, check))
             ):
                 note.status = "fixed"
                 note.color = "green"
@@ -167,6 +176,17 @@ class Decider:
             "latency_ms": latency_ms,
             "t": t,
         })
+
+
+def _same_topic(a: CheckResult, b: CheckResult) -> bool:
+    """Two document claims are about the same thing: the spotter gave both the same topic, or their
+    quoted passages overlap (the topic may be worded differently from one turn to the next)."""
+    ta, tb = (" ".join(re.findall(r"[a-z0-9]+", str(c.details.get("topic") or "").lower())) for c in (a, b))
+    if ta and ta == tb:
+        return True
+    qa = [s.value for s in a.sources if s.from_ == "document"]
+    qb = [s.value for s in b.sources if s.from_ == "document"]
+    return any(_same_passage(x, y) for x in qa for y in qb)
 
 
 def _same_passage(a: str, b: str) -> bool:

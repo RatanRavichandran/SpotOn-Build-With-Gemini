@@ -791,3 +791,63 @@ async def test_rep_speech_reserves_their_place_in_the_transcript_once_per_turn()
     await h.stop()
     held = [e for e in h.events("transcript") if e["side"] == "rep"]
     assert held == [{"type": "transcript", "side": "rep", "turn_id": "rep-t-001", "text": "", "final": False}]
+
+
+def test_a_document_calls_decider_uses_the_documents_statement_types():
+    """The decider is built with the store pack; on a document call it must dedupe by the document
+    pack's key fields (the claim's topic), or every POLICY note shares one key and a second note
+    on another topic within a minute is dropped (live: a non-answer after a warranty answer)."""
+    class FakeKB:
+        def pack_for(self, kb):
+            return load_pack("document")
+
+    class Doc:
+        profile: dict = {}
+
+    deps = CallDeps(spotter=FakeSpotter, spotter_for=lambda pack, hint: FakeSpotter(), checker=FakeChecker(),
+                    decider_factory=lambda clock: Decider(PACK, settings, clock),
+                    live_factory=FakeLive(), settings=settings, kb=FakeKB())
+
+    async def nothing(_):
+        pass
+
+    session = CallSession("c-doc", {"type": "start", "mode": "kb", "lang": "en"}, nothing, nothing, deps, kb=Doc())
+    assert session._decider.kb is True
+    assert session._decider.pack.statement_types["POLICY"].key_fields == ["product_id", "topic"]
+    store = CallSession("c-store", START, nothing, nothing, deps)
+    assert store._decider.pack is PACK
+
+
+async def test_rep_text_control_is_ignored(monkeypatch):
+    """The microphone is the only input: a typed rep line changes nothing, even with the old flag set."""
+    monkeypatch.setenv("TYPED_REP_ENABLED", "true")
+    cfg = type(settings)()
+
+    class FakeKB:
+        def pack_for(self, kb):
+            return load_pack("document")
+
+    class Doc:
+        profile: dict = {}
+
+    class Customer:
+        def __init__(self):
+            self.calls = []
+
+        def __getattr__(self, name):
+            def record(*a, **k):
+                self.calls.append(name)
+            return record
+
+    deps = CallDeps(spotter=FakeSpotter, spotter_for=lambda pack, hint: FakeSpotter(), checker=FakeChecker(),
+                    decider_factory=lambda clock: Decider(PACK, cfg, clock),
+                    live_factory=FakeLive(), settings=cfg, kb=FakeKB())
+
+    async def nothing(_):
+        pass
+
+    session = CallSession("c-doc", {"type": "start", "mode": "kb", "lang": "en"}, nothing, nothing, deps, kb=Doc())
+    session._customer = Customer()
+    await session.on_control({"type": "rep_text", "text": "hello"})
+    assert session._outbox.empty() and session._turns.empty()
+    assert session._customer.calls == []

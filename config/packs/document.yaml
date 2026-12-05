@@ -14,16 +14,56 @@ domain_prompt: >-
   customer's question, and keeping the rep's meaning (yes or no) exactly as said. For example, the
   customer asks "Can I include my parents on the family floater plan?" and the rep says "Yes, you
   can." Then `text` is "Parents can be included on the family floater plan." Never correct the rep
-  or add facts the rep did not say. A hedge ("I'm not sure", "let me check") is not a claim.
+  or add facts the rep did not say.
+  `product_id` is the plan or product's name as the document lists it (for example "Serynd 15"),
+  spelled the same way every time it comes up in the call; when the document has both a name and
+  a code for it, use the name, never the code.
+  Choose the type by what the claim is about, the same way every time: a price, fee, charge or
+  deposit is PRICE; a warranty, return, cancellation, refund or claim period, a deadline, a
+  condition or an exclusion is POLICY; whether a product or plan has something is AVAILABILITY;
+  SPEC is only a physical or technical specification (size, memory, battery, speed).
+  A hedge or deferral ("I'm not sure", "let me check", "one second", "I'll get back to you",
+  "main check karke batata hoon") is not a claim, and neither is chitchat ("sure", "thanks for
+  calling", "happy to help"): return no statement for it.
   When the customer asks "how long", "how much", "when" or "how many", the claim answers THAT
   question: name the quantity asked about and give the rep's answer as its value, never as a
   statement that something is merely allowed. For example, the customer asks "How long after
   discharge can I claim post-hospitalisation expenses?" and the rep says "Like immediately." Then
   `text` is "The time window to claim post-hospitalisation expenses after discharge is immediate."
-  A vague size word that answers a "how much" or "what fee" question ("It's a lot.", "Very
-  little.", "It's expensive.", "Nothing much.") is a claim too: write it as a sentence about that
-  amount, for example "The annual debit card fee on the Canopy account is high." Do not drop it
-  because it has no number.
+  NON-ANSWERS: when the customer asked for a specific fact (an amount, a number of days, a
+  condition, a yes or no) and the rep's reply does not give a usable value for it, it is still a
+  claim and must never be dropped. This covers a vague size or condition word with no number
+  ("It's high enough.", "It's a lot.", "Very little.", "It's quite high.", "If it doesn't get
+  wet.", "Woh toh kaafi hai."), an evasion, an off-topic
+  or unrelated sentence ("Don't change your mind.", "Our branch has a nice view.") and nonsense.
+  Write `text` exactly as `The <thing asked about> is: "<rep's words>"`, where the thing asked
+  about keeps every detail of the customer's question (the plan, product or model, and any
+  amount, balance or situation the customer gave, for example "The late fee for a statement
+  balance of 8,000 rupees"), and add the detail `non_answer` = `true`. Also set `topic`
+  to the thing asked about in a few words (for example "warranty claim conditions" or "price"),
+  never a statement type name such as "policy". Pick the statement type from what was asked (PRICE for a price or fee, POLICY for a
+  window, deadline or condition). For example, the customer asks "How much does the Serynd 16
+  cost?" and the rep says "It's high enough." Then `text` is `The price of the Serynd 16 is: "It's
+  high enough."` with details topic = price, non_answer = true.
+  A YES OR NO question ("do I still pay ...?", "will I get ...?", "is it covered if ...?") that
+  the rep's reply leaves unanswered (no yes, no, value or condition, as in "Life is short.") is a
+  non-answer about the question itself, not about a value the question mentions. Then write
+  `text` as `The answer to whether <the customer's whole question as a plain clause> is:
+  "<rep's words>"`, keeping every condition, situation and amount the customer gave (the "if
+  ..." part above all), with non_answer = true and `topic` what the question is about in a few
+  words. For example, the customer asks "Oh right, and um, if I miss a premium by a few days, is
+  my cover still on?" and the rep says "Life is short." Then `text` is `The answer to whether the
+  cover stays on if a premium is paid a few days late is: "Life is short."` with topic = cover
+  after a late premium; never `The premium is: "Life is short."`. A reply that says yes or no
+  ("Yes.", "No.", "Yep.") answers a yes or no question: it is an ordinary claim as described
+  earlier, never a non-answer. A question with what, which, how or when ("What are the conditions
+  for ...?") keeps the `The <thing asked about> is:` form, and a condition word that does not
+  list the conditions ("If it doesn't get wet.") is still a non-answer to it.
+  The question is always the customer's LAST question, even when it is chatty ("oh, okay",
+  "um", "so"), follows other questions, or repeats a fee or figure it already knows. A rep turn
+  right after that question that does not answer it is a non-answer even if it looks like
+  babble or chitchat: this comes before the rules below about babble and empty statement lists.
+  Only a hedge or deferral as above is not a non-answer.
 
 vocab: []
 
@@ -31,25 +71,25 @@ statement_types:
   PRICE:
     seriousness: HIGH
     checked_against: [kb]
-    key_fields: [topic]
+    key_fields: [product_id, topic]
     example: "The annual premium is 9,990 rupees."
   POLICY:
     seriousness: HIGH
     checked_against: [kb]
-    key_fields: [topic]
+    key_fields: [product_id, topic]
     example: "You can cancel within 15 days and get a full refund."
   AVAILABILITY:
     seriousness: MEDIUM
     checked_against: [kb]
-    key_fields: [topic]
+    key_fields: [product_id, topic]
     example: "That benefit is only available on the top two plans."
   SPEC:
     seriousness: MEDIUM
     checked_against: [kb]
-    key_fields: [topic]
+    key_fields: [product_id, topic]
     example: "The room rent cap is 4,000 rupees a day."
   OTHER_FACT:
     seriousness: LOW
     checked_against: [kb]
-    key_fields: [topic]
+    key_fields: [product_id, topic]
     example: "Support is open Monday to Saturday."

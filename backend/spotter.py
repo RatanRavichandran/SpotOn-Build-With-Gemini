@@ -21,9 +21,28 @@ log = logging.getLogger(__name__)
 # Only these detail keys are coerced to int; every other key stays a string verbatim.
 NUMERIC_KEYS = frozenset({"storage", "price", "amount", "months", "count",
                           "battery_mah", "return_days", "warranty_months"})
+# Yes/no detail keys. non_answer: on a document call, the rep's reply gave no usable value for
+# what the customer asked (see config/packs/document.yaml).
+BOOL_KEYS = frozenset({"non_answer"})
+# The written form of a non-answer: `The <thing asked about> is: "<rep's words>"`. A statement in
+# that form whose flag the model left out is a non-answer (live: it then came back CORRECT), unless
+# the quoted words give a concrete value: a number or a yes or no is an answer, quoted or not.
+NON_ANSWER_FORM = re.compile(r"\b(?:is|are):\s*[\"“](?P<words>.*)[\"”]\s*\.?\s*$", re.S)
+CONCRETE_VALUE = re.compile(
+    r"\d|\b(?:yes|yeah|yep|yup|no|nope|nah|haan|han|ji|nahi|nahin|free|zero|none|one|two|three|four|"
+    r"five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|"
+    r"hundred|thousand|lakh|crore)\b", re.I)
+
+
+def looks_like_non_answer(text: str) -> bool:
+    """True for a statement written in the non-answer form whose quoted words give no value."""
+    m = NON_ANSWER_FORM.search(text)
+    return bool(m) and not CONCRETE_VALUE.search(m.group("words"))
 
 
 def _coerce(key: str, value: str):
+    if key in BOOL_KEYS:
+        return value.strip().lower() in ("true", "yes", "1")
     if key not in NUMERIC_KEYS:
         return value
     cleaned = re.sub(r"[,\s₹$]|rs\.?|inr", "", value.strip(), flags=re.I)
@@ -69,6 +88,7 @@ class Spotter:
         self.settings = settings
         self.catalog_hint = catalog_hint
         self._n = 0  # statement counter: ids unique across the whole call
+        self._non_answers = "non_answer" in pack.domain_prompt  # the pack asks for the non-answer form
         self._system = self._build_system()
 
     def _build_system(self) -> str:
@@ -101,9 +121,15 @@ class Spotter:
     def _contents(self, turn: Turn, history: list[Turn], customer_id: str) -> str:
         recent = history[-self.settings.context_turns:]
         hist = "\n".join(f"[{t.side}] {t.text}" for t in recent) or "(none)"
+        replying_to = ""
+        if self._non_answers and turn.side == "rep" and recent and recent[-1].side == "customer":
+            # name the question the rep is replying to, so a reply that does not answer it (a
+            # non-answer) is judged against that question, not against earlier talk
+            replying_to = f"The rep is replying to the customer's question: {recent[-1].text}\n\n"
         return (
             f"Customer id: {customer_id}\n"
             f"Earlier turns:\n{hist}\n\n"
+            f"{replying_to}"
             f"Turn to analyse (speaker: {turn.side}):\n{turn.text}"
         )
 
@@ -132,7 +158,11 @@ class Spotter:
             if r.type not in self.pack.statement_types:
                 continue
             self._n += 1
+            details = r.details_dict()
+            # the model's own non_answer (true or false) wins; the form only fills in a missing flag
+            if self._non_answers and "non_answer" not in details and looks_like_non_answer(r.text):
+                details["non_answer"] = True
             out.append(Statement(id=f"s-{self._n:04d}", speaker=turn.side, type=r.type,
-                                 text=r.text, details=r.details_dict(), turn_id=turn.id,
+                                 text=r.text, details=details, turn_id=turn.id,
                                  t_spoken_end=turn.t_end))
         return SpotResult(out, raw.needs_more_context)

@@ -20,7 +20,7 @@ from google.genai import types
 from pydantic import ValidationError
 
 from backend.models import CheckResult, Statement
-from agents.checker.kbcheck import build_document_instruction, kb_facts, quote_is_supported
+from agents.checker.kbcheck import build_document_instruction, kb_facts, misread_numbers, quote_is_supported, restates_the_claim, adds_nothing
 from agents.checker.prefetch import fetch_facts
 from config.pack import Pack
 
@@ -294,7 +294,8 @@ class Checker:
         if feedback:
             msg += "\n\n" + feedback
         config = types.GenerateContentConfig(
-            system_instruction=build_document_instruction(ctx.pack or self.pack, ctx.lang, date.today()),
+            system_instruction=build_document_instruction(ctx.pack or self.pack, ctx.lang, date.today(),
+                                                          non_answer=stmt.details.get("non_answer") is True),
             temperature=0.0,
             response_mime_type="application/json",
             response_json_schema=VERDICT_SCHEMA,
@@ -306,8 +307,34 @@ class Checker:
         echo = {"id": stmt.id, "speaker": stmt.speaker, "type": stmt.type, "text": stmt.text,
                 "details": stmt.details}
         merged = CheckResult.model_validate({**verdict, **echo})
+        if merged.result == "CORRECT" and stmt.details.get("non_answer") is True:
+            # the passages answering the customer's question does not make the rep's words an answer
+            raise ValueError("this statement is a non-answer: the rep's words gave no answer, so the "
+                             "result is never CORRECT; use PARTLY_RIGHT with the document's real answer "
+                             "in right_fact and say_this, or CANT_TELL")
         if merged.result != "CANT_TELL" and not quote_is_supported(merged.sources, facts["passages"]):
             raise ValueError("every source must quote text copied exactly from one of the passages")
+        if merged.result in ("WRONG", "AGAINST_RULES") and (
+                adds_nothing(merged.right_fact, stmt.text)
+                or (feedback is None and restates_the_claim(merged.right_fact, stmt.text))):
+            # the same numbers alone is asked about once (a WRONG can rest on something other than
+            # the number); a right_fact that says nothing the statement did not is never a correction
+            raise ValueError(
+                "right_fact gives the same numbers as the statement. Compare the statement with the "
+                "row or sentence you quote once more: if it states the same value the result is "
+                "CORRECT; if something else differs, say in right_fact what the document says instead")
+        if feedback is None and merged.result in ("PARTLY_RIGHT", "WRONG", "AGAINST_RULES"):
+            # asked once only: a second reply is kept, so this check never turns a verdict into
+            # CANT_TELL on its own
+            stray = misread_numbers(merged.right_fact, stmt.text, merged.sources, facts["passages"],
+                                    stmt.details)
+            if stray:
+                raise ValueError(
+                    f"right_fact gives {', '.join(stray)}, which is not in any text you quoted but is "
+                    "elsewhere in the passages, so it was read from another row, column or sentence. "
+                    "Read the value from the row or sentence you quote (a table value from the column "
+                    "named for it on the `Columns:` line), compare the statement with that value again, "
+                    "and quote the text right_fact comes from")
         return json.dumps({**verdict, **echo}, ensure_ascii=False)
 
     # ------------------------------------------------------------------ ADK

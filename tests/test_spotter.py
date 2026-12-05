@@ -154,6 +154,10 @@ def test_detail_coercion_allow_list():
     assert d("storage", "256") == 256
     assert d("storage", "²") == "²"
     assert d("product_id", "123") == "123"
+    # a reply that gave no usable value for what the customer asked (document calls)
+    assert d("non_answer", "true") is True
+    assert d("non_answer", "True") is True
+    assert d("non_answer", "false") is False
 
 
 async def _coro(v):
@@ -179,3 +183,53 @@ async def test_failures_give_empty_result(client):
     spotter = Spotter(client, load_pack("electronics"), settings, CATALOG_HINT)
     res = await spotter.spot(turn(), [], "c-1")
     assert res.statements == [] and res.needs_more_context is False
+
+
+async def test_a_statement_in_the_non_answer_form_is_flagged_even_without_the_detail():
+    # live: the model wrote `The conditions ... are: "If it doesn't get wet."` but left out
+    # non_answer, so the checker judged it as an ordinary claim and called it CORRECT
+    replies = [{"statements": [
+        {"type": "POLICY", "text": 'The conditions for a warranty claim on the Orelven 14 are: "If it doesn\'t get wet."',
+         "details": [{"key": "topic", "value": "warranty claim conditions"}]},
+        {"type": "PRICE", "text": "The Serynd 16 costs Rs. 1,04,990.", "details": []},
+    ], "needs_more_context": False}]
+    doc = Spotter(FakeClient(replies), load_pack("document"), settings)
+    res = await doc.spot(turn(text="If it doesn't get wet."), [], "c-1")
+    assert res.statements[0].details["non_answer"] is True
+    assert "non_answer" not in res.statements[1].details
+    # a store call never asks for that form, so it is never flagged there
+    store = Spotter(FakeClient([{"statements": [{"type": "PRICE", "text": 'The price is: "Ask me later."',
+                                                 "details": []}], "needs_more_context": False}]),
+                    load_pack("electronics"), settings)
+    assert "non_answer" not in (await store.spot(turn(), [], "c-1")).statements[0].details
+
+
+async def test_a_document_call_names_the_question_the_rep_is_replying_to():
+    replies = [{"statements": [], "needs_more_context": False}] * 2
+    doc = Spotter(FakeClient(replies), load_pack("document"), settings)
+    history = [turn("customer", "Will warranty cover home pickup?", "c-1"), turn("rep", "Yes, it should.", "r-1"),
+               turn("customer", "Um, do I still pay the diagnostic fee?", "c-2")]
+    await doc.spot(turn(text="Don't change your mind."), history, "c-1")
+    sent = doc.client.aio.models.calls[0]["contents"]
+    assert "The rep is replying to the customer's question: Um, do I still pay the diagnostic fee?" in sent
+    store = Spotter(FakeClient(replies), load_pack("electronics"), settings, CATALOG_HINT)
+    await store.spot(turn(), history, "c-1")
+    assert "replying to" not in store.client.aio.models.calls[0]["contents"]  # store prompts unchanged
+
+
+async def test_a_quoted_concrete_value_is_not_forced_to_a_non_answer():
+    # review: `The warranty ... is: "24 months."` is an answer; forcing non_answer made the checker
+    # refuse CORRECT and fall back to a yellow "nothing backs this up" note
+    replies = [{"statements": [
+        {"type": "POLICY", "text": 'The hardware warranty for the Serynd 15 is: "24 months."', "details": []},
+        {"type": "AVAILABILITY", "text": 'The answer to whether a savings account is needed is: "No."', "details": []},
+        {"type": "PRICE", "text": 'The price of the Serynd 16 is: "It\'s high enough."',
+         "details": [{"key": "non_answer", "value": "false"}]},
+        {"type": "PRICE", "text": 'The price of the Orelven 15 is: "It\'s a lot."', "details": []},
+    ], "needs_more_context": False}]
+    doc = Spotter(FakeClient(replies), load_pack("document"), settings)
+    res = await doc.spot(turn(text="24 months."), [], "c-1")
+    assert "non_answer" not in res.statements[0].details
+    assert "non_answer" not in res.statements[1].details
+    assert res.statements[2].details["non_answer"] is False  # the model's own false wins
+    assert res.statements[3].details["non_answer"] is True  # a missing flag on a vague reply is filled in

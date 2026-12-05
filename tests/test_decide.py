@@ -316,3 +316,25 @@ def test_document_call_same_topic_on_another_product_fixes_nothing(clock):
     d.on_result(_doc_policy("hardware warranty", "WRONG"), 0.0)
     other = chk(type_="POLICY", result="CORRECT", details={"product_id": "Serynd 16", "topic": "hardware warranty"})
     assert d.on_result(other, 5.0) == []
+
+
+def _repeat(topic, text):
+    c = chk(type_="POLICY", result="WRONG", details={"product_id": None, "topic": topic},
+            right_fact="The extension does not add accidental damage protection (page 4)")
+    c = c.model_copy(update={"text": text})
+    return _quoted(c, "The optional hardware warranty extension does not add accidental damage protection.")
+
+
+def test_document_pack_dedupes_the_same_wrong_claim_repeated_under_another_topic_name(clock):
+    # e2e: the rep said the same wrong sentence twice; the spotter named the topic differently the
+    # second time, so the key differed and a second identical red note stacked up
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    said = "Accidental drops and spills are covered in the optional warranty extension."
+    assert [e["type"] for e in d.on_result(_repeat("warranty extension coverage", said), 0.0)] == ["note"]
+    clock.t = 15.0
+    assert d.on_result(_repeat("accidental damage", said), 15.0) == []
+    assert d.log_rows[-1]["action"] == "deduped"
+    # a different claim resting on the same passage still gets its own note
+    other = _repeat("extension price", "The extension also covers liquid damage for free.")
+    assert [e["type"] for e in d.on_result(other, 16.0)] == ["note"]

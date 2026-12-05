@@ -57,7 +57,7 @@ class Decider:
             last is not None
             and self.notes[last[1]].status != "fixed"
             and now - last[0] < self.settings.dedupe_s
-        ):
+        ) or (self.kb and self._repeats_open_note(check, now)):
             self._log(check, "deduped", None, None, now)
             return []
 
@@ -123,6 +123,19 @@ class Decider:
         spec = self.pack.statement_types.get(check.type)
         fields = spec.key_fields if spec else []
         return (check.type, *[_hashable(check.details.get(k)) for k in fields])
+
+    def _repeats_open_note(self, check: CheckResult, now: float) -> bool:
+        """A document claim the rep already made (same words, same product, same passage) that still
+        has an unfixed note: the spotter may name its topic differently each time, so the key misses it."""
+        words = re.findall(r"[a-z0-9]+", check.text.lower())
+        return bool(words) and any(
+            note.status != "fixed"
+            and now - note.created_at < self.settings.dedupe_s
+            and note.check.type == check.type
+            and note.check.details.get("product_id") == check.details.get("product_id")
+            and re.findall(r"[a-z0-9]+", note.check.text.lower()) == words
+            and _same_topic(note.check, check)
+            for note in self.notes.values())
 
     def _fix_matching(self, check: CheckResult) -> list[dict]:
         if check.speaker != "rep":

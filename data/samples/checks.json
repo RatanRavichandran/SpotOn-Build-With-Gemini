@@ -65,108 +65,266 @@
    "expect": "WRONG"
   }
  ],
- "lumen-lumenbook": [
+ "velqora-postpaid-roaming": [
   {
-   "claim": "The Pro 14 has 16 GB of RAM and costs 89,990 rupees.",
+   "claim": "The Crest plan is 499 rupees a month with 75 GB of data.",
    "expect": "CORRECT"
   },
   {
-   "claim": "The Air 13 costs 49,990 rupees.",
+   "claim": "The Reed plan comes with 50 GB of data.",
    "expect": "WRONG"
   },
   {
-   "claim": "You can upgrade the RAM on the Pro 14.",
-   "expect": "WRONG"
-  },
-  {
-   "claim": "Only the Studio 16 has a dedicated graphics card.",
+   "claim": "Family lines are available on Ridge, Cirrus and Zenith only.",
    "expect": "CORRECT"
   },
   {
-   "claim": "The Air 13 fast charges to 50 percent in 30 minutes.",
+   "claim": "You can add a family line on the Crest plan.",
    "expect": "WRONG"
   },
   {
-   "claim": "The warranty is 12 months from the invoice date.",
+   "claim": "After your data runs out, it continues at up to 128 kbps at no extra charge.",
    "expect": "CORRECT"
   },
   {
-   "claim": "The warranty covers a cracked screen.",
+   "claim": "After your data runs out, speed drops to 256 kbps.",
    "expect": "WRONG"
   },
   {
-   "claim": "You can return an unused laptop within 10 days of delivery.",
+   "claim": "The Quick booster is 2 GB for 49 rupees.",
    "expect": "CORRECT"
   },
   {
-   "claim": "Opened laptops can be refunded within 10 days.",
+   "claim": "The Vale plan can roll over up to 40 GB of unused data.",
    "expect": "WRONG"
   },
   {
-   "claim": "Lumen Care for the Studio 16 is 11,999 rupees.",
+   "claim": "The late fee is 75 rupees, added on the 16th.",
    "expect": "CORRECT"
   },
   {
-   "claim": "The Studio 16 has 2 USB-C ports.",
+   "claim": "The late fee is 150 rupees.",
    "expect": "WRONG"
   },
   {
-   "claim": "The Pro 14 comes with a free carry sleeve.",
+   "claim": "The security deposit for new customers is 1,000 rupees.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "A replacement eSIM profile costs 79 rupees.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "You can change your primary plan in the middle of a billing cycle.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "A roaming pass has to be requested at least 6 hours before first use.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "Trip Week for Zone A is 1,299 rupees for 7 days with 5 GB.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "Once a roaming pass runs out you are charged pay-as-you-go rates.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "An unactivated roaming pass can be refunded within 7 days.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "There is no early termination fee when you close the account.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "What is the per-minute rate for international calls from India?",
    "expect": "NOT_IN_DOC"
   },
   {
-   "claim": "The Air 13 comes in a silver colour.",
+   "claim": "Velqora has a store in Bengaluru.",
+   "expect": "NOT_IN_DOC"
+  },
+  {
+   "claim": "The Zenith plan includes 5G access.",
    "expect": "NOT_IN_DOC"
   }
  ],
- "voltrail-gym-terms": [
+ "orvessan-bank-terms": [
   {
-   "claim": "The Core plan is 1,799 rupees a month with a six month minimum.",
+   "claim": "The Aster account has an annual debit card fee of 149 rupees.",
    "expect": "CORRECT"
   },
   {
-   "claim": "The Annual plan has a joining fee of 999 rupees.",
+   "claim": "The Aster account gives you 5 free cash withdrawals a month.",
    "expect": "WRONG"
   },
   {
-   "claim": "Flex members can freeze their membership for up to 60 days.",
-   "expect": "WRONG"
-  },
-  {
-   "claim": "A freeze costs 200 rupees a month.",
+   "claim": "The Canopy account pays 3.75 percent interest.",
    "expect": "CORRECT"
   },
   {
-   "claim": "You need to give 30 days written notice to cancel.",
-   "expect": "CORRECT"
-  },
-  {
-   "claim": "The pool is included on every plan.",
+   "claim": "The Canopy opening deposit is 10,000 rupees.",
    "expect": "WRONG"
   },
   {
-   "claim": "Members must be 16 or older.",
+   "claim": "Credit card applicants must be between 21 and 65.",
    "expect": "CORRECT"
   },
   {
-   "claim": "Personal training is 1,200 rupees an hour.",
+   "claim": "You need a savings account with us to apply for a credit card.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "The Atlas card gives 2 percent cashback, capped at 900 rupees per statement cycle.",
    "expect": "CORRECT"
   },
   {
-   "claim": "A personal locker costs 600 rupees a month.",
+   "claim": "The Meridian card foreign currency fee is 2.25 percent.",
    "expect": "WRONG"
   },
   {
-   "claim": "Training packs never expire.",
+   "claim": "The cash advance fee is 2.5 percent or 300 rupees, whichever is higher.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "Interest on savings is credited every month.",
    "expect": "WRONG"
   },
   {
-   "claim": "The gym has a free parking lot.",
+   "claim": "A savings account becomes dormant after 12 months without a transaction.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Closing a savings account on day 100 costs 300 rupees.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "Closing a savings account on day 100 is free.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Statements are generated on the 5th and payment is due by the 25th.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The late fee on a statement balance above 5,000 rupees is 650 rupees.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Lumen card annual fee is waived if you spend 1,75,000 in the year.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "A joining fee is waived if you spend enough in the first year.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "The digital transfer limit is 1,00,000 rupees per day.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The foreign exchange rate on card purchases is 83 rupees to the dollar.",
    "expect": "NOT_IN_DOC"
   },
   {
-   "claim": "Group classes are free on the Flex plan.",
+   "claim": "We offer home loans at 8 percent.",
+   "expect": "NOT_IN_DOC"
+  }
+ ],
+ "tervelune-laptops": [
+  {
+   "claim": "The Neralith 14 costs 38,990 rupees.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Neralith 14 can be upgraded to 16 GB of memory.",
    "expect": "WRONG"
+  },
+  {
+   "claim": "The Serynd 16 has 32 GB of memory and a 165 Hz display.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Serynd 15 has a 120 Hz display.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "The screens on all models are touchscreens.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Only the Orelven and Serynd models support an external display through the reversible port.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Orelven 15 has a second internal storage slot.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Neralith 15 has a second internal storage slot.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "The Serynd 15 has a 24 month hardware warranty.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Orelven 14 battery warranty is 6 months.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "The power adapter has a 6 month warranty.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The warranty extension is 2,499 rupees and must be bought within 30 days of delivery.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The extension adds accidental damage cover.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "The Neralith 15 can be returned for a change of mind within 14 days.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "The Serynd 15 can be returned within 14 days with an 8 percent deduction.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "Priority dispatch costs 349 rupees and is refunded on a change-of-mind return.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "You must report transit damage within 48 hours of delivery.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "A carry bag comes in the box.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "An opened laptop can be refunded if you have not used it.",
+   "expect": "WRONG"
+  },
+  {
+   "claim": "Refunds are started within 7 business days after the laptop passes inspection.",
+   "expect": "CORRECT"
+  },
+  {
+   "claim": "The Serynd 16 runs Cyberpunk at 90 frames per second.",
+   "expect": "NOT_IN_DOC"
+  },
+  {
+   "claim": "Delivery is available to postal code 560034.",
+   "expect": "NOT_IN_DOC"
+  },
+  {
+   "claim": "A replacement battery costs 4,500 rupees.",
+   "expect": "NOT_IN_DOC"
   }
  ]
 }

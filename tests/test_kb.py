@@ -49,7 +49,7 @@ def test_chunks_keep_page_and_heading_and_do_not_cross_pages():
     assert chunks[0].page == 1 and chunks[0].heading == "1. Intro"
     later = [c for c in chunks if c.page == 2]
     assert len(later) > 1 and all(c.heading == "2. Big section" for c in later)
-    assert all(len(c.text) < 1800 for c in chunks)
+    assert all(len(c.text) < 2600 for c in chunks)
 
 
 def test_clean_profile_trims_and_defaults_pages():

@@ -25,11 +25,11 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
-CHUNK_CHARS = 1400  # about 350 tokens
-CHUNK_OVERLAP = 220
+CHUNK_CHARS = 2000  # about 500 tokens; big enough that a table row stays with its header
+CHUNK_OVERLAP = 400
 MIN_TEXT_CHARS = 200  # a PDF with less text than this has nothing to check against (scanned)
 PROFILE_INPUT_CHARS = 120_000
-TOP_K = 4
+TOP_K = 5
 CACHE_TTL_S = 600.0
 CACHE_MAX = 64
 EMBED_BATCH = 24

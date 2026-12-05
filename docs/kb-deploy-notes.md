@@ -42,20 +42,37 @@ Deploy the backend first, verify `/api/kb/samples` and one document call, then s
 
 ## Measured so far (5 Dec, `python -m scripts.eval_kb <doc>`, real models, claim level)
 
-These are isolated claims, not spoken calls: transcription and spotting are not in the loop. Small samples
-(41 claims over three documents), run once or twice, and the prompt rule about "not stated" was tightened
-after seeing the FamilySpan misses, so treat the FamilySpan row as tuned on its own test set.
+These are 90 isolated claims over four invented documents, not spoken calls: transcription and spotting are not
+in the loop. One run each after the last chunking change (2000-character passages, top 5), so small-sample and
+run-to-run noise apply. The FamilySpan prompt wording about "not stated" was adjusted after seeing its misses.
 
 | Document | Planted mistakes found | Correct claims wrongly flagged | Not in document, left quiet |
 |---|---|---|---|
-| Lumenbook guide (5 pages) | 6/6 | 0/5 | 2/2 |
-| Voltrail gym terms (5 pages) | 6/6 | 0/5 | 1/1 |
-| FamilySpan policy (6 pages) | 8/8 | 0/6 | 0/2 on one run, 1/2 on another |
+| FamilySpan health policy (6 pages) | 8/8 | 0/6 | 0/2 |
+| Velqora mobile plans (6 pages) | 8/9 | 0/9 | 3/3 |
+| Orvessan bank terms (6 pages) | 7/9 | 0/9 | 2/2 |
+| Tervelune laptops (6 pages) | 10/10 | 1/10 | 3/3 |
+| **Total** | **33/36** | **1/34** | **8/10** |
 
-The FamilySpan misses are "a premium for a family of five" and "a toll-free claims number". The guide says
-such details are "not stated" or "not provided", and the checker sometimes reads that as contradicting the claim
-(WRONG instead of CANT_TELL). The phone-number label is arguably ambiguous. Not yet measured: spoken calls with
-the AI customer (the customer itself was checked live: it greets, speaks from the question bank, returns audio and
-a transcript), the 36-call store regression, and latency of a document check on Cloud Run.
-Running all three documents in one process once stalled past 8 minutes; each document alone took 1 to 2 minutes.
-Not diagnosed: check it on the staging revision.
+What the misses were:
+- Orvessan: "Meridian foreign currency fee is 2.25 percent" was accepted as correct. 2.25 percent is the Atlas column; the
+  table text loses its columns when read, so the checker sometimes picks the wrong column. This is a real wrong accept.
+  "Aster has 5 free withdrawals" came back "can't tell".
+- Velqora: "pay-as-you-go roaming charges apply" came back "can't tell" (the guide says there are none).
+- Tervelune: one false alarm on "only the Orelven and Serynd models support external display", which the guide supports.
+- FamilySpan: both "not in the document" claims (a premium the guide does not list, a toll-free number) were called
+  WRONG because the guide says such details are "not stated" or "not provided". The phone-number label is arguably ambiguous.
+
+Before the chunking change (1400 characters) the Velqora, Orvessan and Tervelune runs had more "can't tell" misses
+on claims whose table row was split across passages. A question I had mislabelled as a claim was removed from the Orvessan set.
+
+Not yet measured: spoken calls with the AI customer (the customer itself was checked live: it greets, speaks from the
+question bank, returns audio and a transcript), the 36-call store regression, and latency of a document check on Cloud Run.
+Running several documents in one process once stalled past 8 minutes; each alone takes 1 to 3 minutes. Not diagnosed:
+check it on the staging revision.
+
+## Deploying without sending traffic
+
+`NO_TRAFFIC=1 bash deploy/cloudrun.sh <project> <origin>` deploys a revision tagged `kb-staging` that receives no live
+traffic (it prints the tag URL). For a browser test from `npm run dev`, pass `http://localhost:5173` as the origin and
+point `VITE_BACKEND_URL` at the tag URL as `wss://`. Send traffic later with `gcloud run services update-traffic spot-on-api --to-latest`.

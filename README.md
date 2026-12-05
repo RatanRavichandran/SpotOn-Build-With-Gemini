@@ -112,5 +112,6 @@ The runner pins each sample's profile (title, domain sentence, vocabulary, quest
 - All data is invented: products, prices, offers, customers, store rules, the policy PDF and the 12 scripted calls (voiced with Gemini text-to-speech). Any resemblance to a real store is accidental.
 - The "CRM" is a Firestore `actions` collection. Approving a draft writes a record there and nothing else; no real CRM is connected.
 - Spot On never speaks into the call. Ask-mode audio is played only to the rep.
+- The colours and type are a Google-style design made for the hackathon; Spot On is not an official Google product, and it uses no Google or Gemini logos.
 - Talk and live calls are transcribed live; the transcript is kept in Firestore for the after-call summary, the BigQuery `text` column is empty for them, and audio is never stored.
 - Not done: telephony, user accounts, multiple stores, a second vertical pack. Live-call mode (tab capture) works only in desktop Chrome and has not been verified against a real meeting. The test calls are scripted, so the numbers say little about real phone audio.

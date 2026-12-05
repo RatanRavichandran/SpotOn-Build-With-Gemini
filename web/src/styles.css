@@ -135,7 +135,7 @@ ol.questions { margin: 6px 0 0 20px; }
 .pg-box span { font-size: 0.8rem; color: var(--muted); }
 .pg-box.accent { background: var(--hy-blue-tint); box-shadow: inset 0 0 0 1px var(--hy-blue-text); }
 .pg-box.result { background: var(--hy-green-tint); box-shadow: inset 0 0 0 1px var(--hy-green-text); }
-.pg-box + .pg-box::before { content: "→"; position: absolute; left: -17px; top: 50%; translate: 0 -50%; color: var(--muted); font-size: 0.9rem; }
+.pg-lane.live .pg-box + .pg-box::before { content: "→"; position: absolute; left: -17px; top: 50%; translate: 0 -50%; color: var(--muted); font-size: 0.9rem; }
 .pg-captions { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--muted); max-width: 70ch; }
 .pg-captions li::marker { color: var(--hy-blue-text); font-weight: 600; }
 
@@ -205,7 +205,6 @@ ol.questions { margin: 6px 0 0 20px; }
 .note.red { background: var(--red-bg); box-shadow: inset 4px 0 0 var(--hy-ember); }
 .note.yellow { background: var(--yellow-bg); box-shadow: inset 4px 0 0 var(--hy-amber); }
 .note.green { background: var(--green-bg); box-shadow: inset 4px 0 0 var(--hy-sage); }
-.note.fixed, .note.seen { opacity: 0.65; }
 .note.alerted { box-shadow: inset 4px 0 0 var(--hy-ember), 0 0 0 3px color-mix(in oklab, var(--hy-ember) 45%, transparent); }
 .note-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .note-top h3 { flex: 1; min-width: 0; }
@@ -330,7 +329,13 @@ ol.questions { margin: 6px 0 0 20px; }
   .qa-drawer { top: auto; left: 0; width: 100%; height: 55vh; border-radius: var(--hy-r-panel) var(--hy-r-panel) 0 0; box-shadow: var(--md-elev-2); }
 }
 
-@media (max-width: 600px) { .shell-hdr .hy-hdr__in { gap: 10px; } .shell-hdr .hy-nav { gap: 2px 14px; } }
+@media (max-width: 600px) {
+  .shell-hdr .hy-hdr__in { gap: 10px; } .shell-hdr .hy-nav { gap: 2px 14px; }
+  .call { padding: 10px 12px; }
+  .call-head { border-radius: var(--md-r-lg); padding: 10px 14px; gap: 8px 12px; }
+  .call-head .title { flex-basis: 100%; }
+  .pg-lane.live .pg-box + .pg-box::before { content: none; }
+}
 .start > *, .start-stage > *, .start-panel > *, .start-panel { min-width: 0; }
 .start-panel { max-width: 100%; }
 .step-foot > * { min-width: 0; overflow-wrap: anywhere; }

@@ -360,8 +360,8 @@ export function renderLanding({ root, query }: RouteContext): void {
 function poweredByGemini(): HTMLElement {
   const box = (name: string, note: string, cls = "") =>
     el("li", { class: `pg-box${cls ? ` ${cls}` : ""}` }, el("strong", {}, name), el("span", {}, note));
-  const lane = (label: string, ...boxes: HTMLElement[]) =>
-    el("div", { class: "pg-lane" }, el("span", { class: "pg-lane-label" }, label), el("ol", { class: "pg-steps" }, ...boxes));
+  const lane = (label: string, kind: "live" | "after", ...boxes: HTMLElement[]) =>
+    el("div", { class: `pg-lane ${kind}` }, el("span", { class: "pg-lane-label" }, label), el("ol", { class: "pg-steps" }, ...boxes));
   return el("section", { id: "how-it-works", class: "powered", "aria-labelledby": "how-it-works-title" },
     el("p", { class: "hy-eyebrow" }, "How it works"),
     el("h2", { class: "step-title", id: "how-it-works-title" }, "Powered by Gemini"),
@@ -369,14 +369,14 @@ function poweredByGemini(): HTMLElement {
       class: "pg-flow", role: "img",
       "aria-label": "During the call: the browser streams both sides to two Gemini Live sessions; a spotter, a checker and plain-code decide turn each claim into a note or a manager alert. After the call: an after-call agent and a call-analyst agent run on Agent Engine, and the call analyst is registered in Gemini Enterprise.",
     },
-      lane("During the call",
+      lane("During the call", "live",
         box("Browser", "rep screen and manager panel"),
         box("Gemini Live", "two sessions, rep and customer", "accent"),
         box("Spotter", "finds the claims in a turn"),
         box("Checker", "looks them up in the store's data"),
         box("Decide", "plain code: quiet, yellow or red"),
         box("Note or manager alert", "on screen in seconds", "result")),
-      lane("After the call",
+      lane("After the call", "after",
         box("After-call agent", "summary and three drafts"),
         box("Call-analyst agent", "read-only questions over all calls"),
         box("Agent Engine", "where both agents run", "accent"),

@@ -355,3 +355,18 @@ describe("motion", () => {
     expect(motion).toMatch(/\.note \{[^}]*animation:\s*note-in 200ms/);
   });
 });
+
+describe("visual QA fixes", () => {
+  it("keeps fixed and seen notes at full opacity so their text keeps its contrast", () => {
+    expect(styles).not.toMatch(/\.note\.fixed[^{]*\{[^}]*opacity/);
+  });
+
+  it("lets the call header wrap into a card on phones", () => {
+    expect(styles).toMatch(/@media \(max-width: 600px\) \{[^@]*\.call-head \{[^}]*border-radius:\s*var\(--md-r-lg\)/);
+  });
+
+  it("draws flow arrows only in the live lane, and none on phones", () => {
+    expect(styles).toMatch(/\.pg-lane\.live \.pg-box \+ \.pg-box::before/);
+    expect(styles).toMatch(/@media \(max-width: 600px\) \{[^@]*\.pg-box::before \{\s*content:\s*none/);
+  });
+});

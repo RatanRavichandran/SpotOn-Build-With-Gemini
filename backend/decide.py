@@ -63,7 +63,8 @@ class Decider:
 
         if right_fact is not None and self.kb:
             # a document call keeps the checker's own words and only falls back to the generic line
-            right_fact = check.right_fact.strip() or NOTHING_BACKS_DOC
+            # the checker may send no right_fact at all on CANT_TELL: None is the same as empty
+            right_fact = (check.right_fact or "").strip() or NOTHING_BACKS_DOC
         if right_fact is not None:
             check = check.model_copy(update={"right_fact": right_fact})
         self._seq += 1

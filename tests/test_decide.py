@@ -220,3 +220,19 @@ def test_document_call_keeps_the_checkers_own_right_fact(clock):
 def test_store_call_cant_tell_text_is_unchanged(decider):
     note = decider.on_result(_cant_tell(), 0.0)[0]["note"]
     assert note["check"]["right_fact"] == "Nothing in the store data backs this up"
+
+
+def test_document_call_cant_tell_with_no_right_fact_still_gives_a_note(clock):
+    # live crash: a CANT_TELL with right_fact None raised AttributeError and the reply got no note
+    d = Decider(load_pack("electronics"), settings, clock)
+    d.kb = True
+    events = d.on_result(_cant_tell(right_fact=None), 0.0)
+    assert [e["type"] for e in events] == ["note"]
+    note = events[0]["note"]
+    assert note["color"] == "yellow"
+    assert note["check"]["right_fact"] == "Nothing in the document backs this up"
+
+
+def test_store_call_cant_tell_with_no_right_fact_text_is_unchanged(decider):
+    note = decider.on_result(_cant_tell(right_fact=None), 0.0)[0]["note"]
+    assert note["check"]["right_fact"] == "Nothing in the store data backs this up"

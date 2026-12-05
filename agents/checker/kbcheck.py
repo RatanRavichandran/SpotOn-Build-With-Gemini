@@ -80,6 +80,23 @@ def restates_the_claim(right_fact: str | None, statement: str) -> bool:
     return bool(said) and _numbers(_PAGE_REF.sub(" ", right_fact)) == said
 
 
+_FILLER = {"the", "a", "an", "is", "are", "was", "it", "its", "of", "for", "on", "to", "in", "at",
+           "and", "with", "has", "have", "actually", "says", "document", "only", "exactly", "page"}
+
+
+def adds_nothing(right_fact: str | None, statement: str) -> bool:
+    """right_fact restates the claim and says nothing else: the same numbers and no word the
+    statement did not use, once page references and bracketed codes such as "(TC-S15)" are set
+    aside. A WRONG with such a right_fact corrects nothing (live: WRONG, "The hardware warranty
+    length for the Serynd 15 (TC-S15) is 24 months (page 4)" for a rep who said 24 months, kept
+    even after being asked again)."""
+    if not restates_the_claim(right_fact, statement):
+        return False
+    rest = re.sub(r"\([^)]*\)", " ", _PAGE_REF.sub(" ", right_fact or ""))
+    said = set(_norm(statement).split())
+    return not [w for w in _norm(rest).split() if w not in said and w not in _FILLER]
+
+
 # Added to the checker's instructions only for a statement the spotter marked non_answer: in the
 # instructions of every check it made ordinary correct claims come back WRONG (live A/B, Dec 2026).
 NON_ANSWER_RULE = """   NON-ANSWERS: this statement has non_answer = true and its text reads
@@ -150,9 +167,10 @@ How to decide:
    Tables: a table row is written `cell | cell | cell` and the column names are on the nearest
    `Columns:` line above it. A value belongs to the column at its position, so read each row
    against those names and never take a value from another row or column. If the row you need is
-   not among the passages, or its cell is empty, the result is CANT_TELL. Find the row by its
-   product, plan or code first, then compare the statement with the cell of that same row: the
-   rows above and below it are other products. When a fact comes from
+   not among the passages, or its cell is empty, the result is CANT_TELL. To check a value
+   against a table, find the row by its product, plan or code first, then compare the value with
+   the cell of that same row: the rows above and below it are other products. A table only
+   answers a question its columns name. When a fact comes from
    a table, quote the whole row exactly as written (its cells separated by ` | `, even if that is
    longer than 25 words) and name the column in `field`. Never join a column name from the
    `Columns:` line (or a card, plan or product name from the header row) with a cell in a quote:

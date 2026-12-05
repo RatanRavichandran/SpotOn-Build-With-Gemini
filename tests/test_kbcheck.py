@@ -275,7 +275,7 @@ def test_a_wrong_that_repeats_the_claimed_value_is_asked_once_more(monkeypatch):
     async def fake(msg, config):
         calls.append(msg)
         return reply("WRONG", "The refund is the premium less a fixed Rs. 250 fee",
-                     right_fact="The fee is Rs. 250 (page 2)")
+                     right_fact="The Rs. 250 fee is not charged on renewals (page 2)")
 
     monkeypatch.setattr(checker, "_hedged", fake)
     res = run(checker.check(stmt("The cancellation fee is Rs. 250"), CallContext(None, None, "en", kb=kb, pack=pack)))
@@ -286,3 +286,28 @@ def test_a_wrong_that_repeats_the_claimed_value_is_asked_once_more(monkeypatch):
 def test_the_row_rule_is_in_the_document_prompt():
     text = build_document_instruction(load_pack("document"), "en", __import__("datetime").date(2026, 1, 1))
     assert "rows above and below it are other products" in text
+
+
+def test_adds_nothing():
+    from agents.checker.kbcheck import adds_nothing
+    said = "The hardware warranty length for the Serynd 15 is 24 months."
+    assert adds_nothing("The hardware warranty length for the Serynd 15 (TC-S15) is 24 months (page 4).", said)
+    # it names something the statement did not: a real correction may rest on it
+    assert not adds_nothing("The Serynd 15 has 24 months with pickup and return service (page 4).", said)
+    assert not adds_nothing("The Serynd 15 warranty is 18 months (page 4).", said)
+
+
+def test_a_wrong_that_corrects_nothing_is_not_kept(monkeypatch):
+    # live gate: WRONG with right_fact "... Serynd 15 (TC-S15) is 24 months (page 4)" for a rep who
+    # said 24 months, repeated after being asked once more, made a red note on a correct reply
+    kb, pack, checker = setup()
+    calls = []
+
+    async def fake(msg, config):
+        calls.append(msg)
+        return reply("WRONG", "The refund is the premium less a fixed Rs. 250 fee",
+                     right_fact="The cancellation fee is Rs. 250 (page 2)")
+
+    monkeypatch.setattr(checker, "_hedged", fake)
+    res = run(checker.check(stmt("The cancellation fee is Rs. 250"), CallContext(None, None, "en", kb=kb, pack=pack)))
+    assert len(calls) == 2 and res.result == "CANT_TELL" and res.confidence == 0.0

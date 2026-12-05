@@ -20,7 +20,7 @@ from google.genai import types
 from pydantic import ValidationError
 
 from backend.models import CheckResult, Statement
-from agents.checker.kbcheck import build_document_instruction, kb_facts, misread_numbers, quote_is_supported, restates_the_claim
+from agents.checker.kbcheck import build_document_instruction, kb_facts, misread_numbers, quote_is_supported, restates_the_claim, adds_nothing
 from agents.checker.prefetch import fetch_facts
 from config.pack import Pack
 
@@ -314,10 +314,11 @@ class Checker:
                              "in right_fact and say_this, or CANT_TELL")
         if merged.result != "CANT_TELL" and not quote_is_supported(merged.sources, facts["passages"]):
             raise ValueError("every source must quote text copied exactly from one of the passages")
-        if (feedback is None and merged.result in ("WRONG", "AGAINST_RULES")
-                and restates_the_claim(merged.right_fact, stmt.text)):
-            # asked once: a WRONG can rest on something other than the number, so a second
-            # reply that still says WRONG is kept
+        if merged.result in ("WRONG", "AGAINST_RULES") and (
+                adds_nothing(merged.right_fact, stmt.text)
+                or (feedback is None and restates_the_claim(merged.right_fact, stmt.text))):
+            # the same numbers alone is asked about once (a WRONG can rest on something other than
+            # the number); a right_fact that says nothing the statement did not is never a correction
             raise ValueError(
                 "right_fact gives the same numbers as the statement. Compare the statement with the "
                 "row or sentence you quote once more: if it states the same value the result is "

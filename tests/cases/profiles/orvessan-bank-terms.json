@@ -1,0 +1,86 @@
+{
+  "title": "Orvessan Bank Savings and Credit Card Account Terms and Fee Schedule",
+  "business": "Orvessan Bank Personal Banking",
+  "domain_prompt": "Personal retail banking service providing savings accounts and credit cards with specific balance requirements, transfer limits, fee schedules, and cashback rules.",
+  "vocab": [
+    "Aster Savings",
+    "Willow Savings",
+    "Canopy Savings",
+    "Lumen Credit",
+    "Meridian Credit",
+    "Atlas Credit",
+    "OB-S01",
+    "OB-S02",
+    "OB-S03",
+    "OB-C01",
+    "OB-C02",
+    "OB-C03",
+    "Monthly average balance",
+    "Card year",
+    "Statement balance",
+    "Minimum amount due",
+    "Finance charge",
+    "Cash advance"
+  ],
+  "questions": [
+    {
+      "question": "I opened an Aster savings account about two months back, but I want to close it down now. Since there's no minimum balance, closing it won't cost me anything, right?",
+      "page": 3,
+      "answer": "No, because you are closing between day 15 and day 180 after opening, there is a Rs. 300 account closure fee.",
+      "quote": "Day 15 through day 180 inclusive | Rs. 300"
+    },
+    {
+      "question": "I've had the Lumen credit card for ten months and already put over a hundred grand on it. That wipes out the joining fee I was billed, doesn't it?",
+      "page": 4,
+      "answer": "No, meeting the spending threshold only waives the annual fee for subsequent years. The joining fee cannot be waived by spending.",
+      "quote": "The joining fee is not waived by spending."
+    },
+    {
+      "question": "I set up a Willow account on the 12th of this month with only two thousand rupees. Am I going to get dinged with that shortfall fee on the fifth?",
+      "page": 2,
+      "answer": "No, shortfall fees do not apply during the calendar month in which your account was opened.",
+      "quote": "No fee applies in the calendar month in which the account is opened."
+    },
+    {
+      "question": "I added my cousin as a new digital transfer beneficiary two hours ago and I need to send him thirty thousand rupees right away. Can I push that whole amount through now?",
+      "page": 3,
+      "answer": "No, transfers to a newly registered beneficiary are limited to a cumulative total of Rs. 20,000 during the first 24 hours.",
+      "quote": "Rs. 20,000 cumulative transfer limit during first 24 hours after registration"
+    },
+    {
+      "question": "Money's a bit tight this month, so I paid the minimum due on my Meridian card yesterday. That still protects my 51 days of interest-free purchases, doesn't it?",
+      "page": 5,
+      "answer": "No, paying only the minimum due avoids late fees but does not maintain the interest-free period. Interest will be charged on your purchases from the date of each transaction.",
+      "quote": "Paying only the minimum amount due avoids the late fee, but does not preserve the purchase interest-free period."
+    },
+    {
+      "question": "I spent forty thousand rupees on regular retail shopping with my Meridian card this cycle, so at one point five percent, I should see six hundred rupees cashback, yeah?",
+      "page": 4,
+      "answer": "No, although Meridian earns 1.5% cashback on eligible spend, the cashback is capped at Rs. 500 per statement cycle.",
+      "quote": "Cashback cap per statement cycle | Rs. 300 | Rs. 500 | Rs. 900"
+    },
+    {
+      "question": "My total statement balance was thirty-five hundred rupees, but I missed the payment cutoff on the 25th. How much of a late fee is going to be slapped on?",
+      "page": 5,
+      "answer": "For a statement balance between Rs. 500 and Rs. 5,000, the late payment fee is Rs. 350.",
+      "quote": "Late payment fee: above Rs. 500 to Rs. 5,000 | Rs. 350"
+    },
+    {
+      "question": "I lost my debit card yesterday and got it blocked. How long does it usually take for you guys to actually send out a replacement physical card?",
+      "page": 6,
+      "answer": "The bank dispatches a replacement card within 3 business days after verifying and accepting the request, though delivery time varies by destination.",
+      "quote": "A replacement physical card is dispatched within 3 business days after verification and acceptance of the replacement request; delivery time depends on the destination."
+    },
+    {
+      "question": "I've still got three free ATM visits left on my Willow account this month. If I just check my balance at an ATM down the road, that'll come out of my free allowance, right?",
+      "page": 3,
+      "answer": "No, balance enquiries at another bank's machine do not use your withdrawal allowance. You will be charged a separate fee of Rs. 8 per enquiry.",
+      "quote": "Domestic balance enquiry at another bank’s cash machine | Rs. 8 per enquiry; separate from withdrawal allowance"
+    }
+  ],
+  "situations": [
+    "Opened a Willow savings account about six weeks ago and need to transfer money to a new supplier, but also considering closing it if balance charges apply.",
+    "Got a Meridian credit card last month, statement just arrived with a missed deadline worry and trying to figure out how the cashback cap works on recent purchases.",
+    "Lost physical debit card while travelling yesterday, blocked it immediately, and now trying to sort out replacement costs and cash withdrawal rules."
+  ]
+}

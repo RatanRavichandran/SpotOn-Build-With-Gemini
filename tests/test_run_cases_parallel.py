@@ -1,6 +1,7 @@
 """The live case runner's own machinery, offline: per-case error attribution when cases run at
 once, quota backoff, one ingest per document, and the --repeat summary and exit code."""
 import asyncio
+import json
 import logging
 
 import pytest
@@ -295,7 +296,7 @@ async def test_a_case_that_raises_is_recorded_as_fail_and_the_run_goes_on(handle
             raise Quota()  # e.g. an ingest that outlasted the gate's retries
         return case, (True, "quiet", [])
 
-    async def fake_env(model_concurrency):
+    async def fake_env(model_concurrency, profile_mode="pinned"):
         return {"gate": rc.ModelGate(sleep=Sleeps())}
     monkeypatch.setattr(rc, "load_cases", lambda: cases)
     monkeypatch.setattr(rc, "attempt_case", fake_attempt)
@@ -381,3 +382,61 @@ def test_a_run_whose_model_calls_bypassed_the_gate_is_flagged():
     assert rc.check_gate_used({"gate": gate, "checks": 0}) == []  # no check ran: none expected
     missing = rc.check_gate_used({"gate": gate, "checks": 2})
     assert missing == ["checker"]
+
+
+# ------------------------------------------------------------------ pinned profiles
+class LiveProfiler:
+    def __init__(self):
+        self.calls = 0
+
+    async def profile(self, pages):
+        self.calls += 1
+        return {"title": "live", "domain_prompt": "live sentence"}
+
+
+class ProfilingKBService(FakeKBService):
+    def __init__(self, profiler):
+        super().__init__()
+        self.profiler, self.profiles = profiler, []
+
+    async def ingest_sample(self, kb_id, data):
+        self.profiles.append(await self.profiler.profile(["page"]))
+        return await super().ingest_sample(kb_id, data)
+
+
+async def test_pinned_profiles_are_read_from_the_fixture_and_ask_no_model(tmp_path):
+    (tmp_path / "a-doc.json").write_text('{"title": "pinned", "domain_prompt": "fixed"}', encoding="utf-8")
+    live = LiveProfiler()
+    svc = ProfilingKBService(rc.ProfileSource(live, "pinned", tmp_path))
+    await rc.KBCache(svc, read=lambda doc: b"%PDF").get("a-doc")
+    assert svc.profiles == [{"title": "pinned", "domain_prompt": "fixed"}] and live.calls == 0
+
+
+async def test_a_missing_pinned_profile_fails_loudly(tmp_path):
+    svc = ProfilingKBService(rc.ProfileSource(LiveProfiler(), "pinned", tmp_path))
+    with pytest.raises(RuntimeError, match="--save-profiles"):
+        await rc.KBCache(svc, read=lambda doc: b"%PDF").get("b-doc")
+
+
+async def test_fresh_profile_asks_the_live_profiler_and_save_writes_the_fixture(tmp_path):
+    live = LiveProfiler()
+    svc = ProfilingKBService(rc.ProfileSource(live, "fresh", tmp_path))
+    await rc.KBCache(svc, read=lambda doc: b"%PDF").get("a-doc")
+    assert live.calls == 1 and svc.profiles[0]["title"] == "live" and not (tmp_path / "a-doc.json").exists()
+    svc = ProfilingKBService(rc.ProfileSource(live, "save", tmp_path))
+    await rc.KBCache(svc, read=lambda doc: b"%PDF").get("a-doc")
+    assert json.loads((tmp_path / "a-doc.json").read_text(encoding="utf-8"))["title"] == "live"
+
+
+def test_the_flags_choose_the_profile_mode_and_the_gate_check_follows_it():
+    assert not rc.parse_args([]).fresh_profile
+    assert rc.parse_args(["--fresh-profile"]).fresh_profile and rc.parse_args(["--save-profiles"]).save_profiles
+    gate = rc.ModelGate(limit=1)
+    gate.used.update({"spotter": 1, "embedder": 1})
+    assert rc.check_gate_used({"gate": gate, "checks": 0, "profile_mode": "pinned"}) == []
+    assert rc.check_gate_used({"gate": gate, "checks": 0, "profile_mode": "fresh"}) == ["profiler"]
+
+
+def test_every_sample_with_cases_has_a_pinned_profile():
+    docs = {c["doc"] for c in rc.load_cases()}
+    assert docs and all((rc.PROFILES / f"{d}.json").exists() for d in docs)

@@ -1,0 +1,89 @@
+{
+  "title": "Laptop product guide, warranty and return policy",
+  "business": "Tervelune Computing",
+  "domain_prompt": "Tervelune Computing sells laptops and accessories; reps state firm warranty terms, return eligibility windows, upgrade limits, fees, and diagnostic policies based on the product guide.",
+  "vocab": [
+    "Neralith 14",
+    "TC-N14",
+    "Neralith 15",
+    "TC-N15",
+    "Orelven 14",
+    "TC-O14",
+    "Orelven 15",
+    "TC-O15",
+    "Serynd 15",
+    "TC-S15",
+    "Serynd 16",
+    "TC-S16",
+    "Veyran 4",
+    "Veyran 6",
+    "Veyran 8",
+    "Veyran 10",
+    "Drevis 4",
+    "Drevis 8",
+    "priority dispatch",
+    "Carry-in",
+    "Pickup and return"
+  ],
+  "questions": [
+    {
+      "question": "I took delivery of my Orelven 14 eight days ago and broke the seal to inspect the display, but I would like to send it back, so that just incurs the 5% deduction, right?",
+      "page": 5,
+      "answer": "No, opened laptops do not qualify for change-of-mind returns even if they have not been used. Only unopened laptops with the original factory seal intact are eligible.",
+      "quote": "Only unopened laptops with the original factory seal intact qualify for change-of-mind returns."
+    },
+    {
+      "question": "I have the Orelven 14 and need more memory for my work tasks—can I pay your technician to add another 16 GB stick into the machine?",
+      "page": 3,
+      "answer": "No, the memory on the TC-O14 is fixed at 16 GB and cannot be expanded.",
+      "quote": "16 GB (fixed, not expandable)"
+    },
+    {
+      "question": "Can I install a second SSD alongside the existing one in my Orelven 14 to expand my storage space?",
+      "page": 3,
+      "answer": "No, the TC-O14 does not have a second storage slot. You can replace the original drive, but it cannot hold two internal drives simultaneously.",
+      "quote": "Models without a second storage slot can have the original drive replaced, but cannot hold two internal drives at the same time."
+    },
+    {
+      "question": "I am still within 30 days of receiving my Serynd 15, so if I buy the 2,499 rupee warranty extension, that covers my battery for another year as well, right?",
+      "page": 4,
+      "answer": "No, the extended warranty applies strictly to laptop hardware. It does not extend battery, adapter, or cable coverage, nor does it provide accidental damage protection.",
+      "quote": "It does not extend battery, adapter or cable coverage and does not add accidental damage protection."
+    },
+    {
+      "question": "I unboxed my new laptop three days ago and immediately noticed a hardware defect on the motherboard; do I have to send it for standard repair, or can I get a replacement?",
+      "page": 5,
+      "answer": "You can request a replacement because functional manufacturing defects present on delivery qualify for replacement if reported within 7 calendar days, even if the box has been opened.",
+      "quote": "For a functional manufacturing defect present on delivery, request a replacement within 7 calendar days of delivery, regardless of model."
+    },
+    {
+      "question": "My Neralith 15 charger stopped working four months in, so your team can come pick it up from my home for free under warranty, right?",
+      "page": 4,
+      "answer": "No, the TC-N15 comes with carry-in service, so you must bring it to a service point yourself. Pickup and return is available as an optional service for Rs. 499 per case.",
+      "quote": "Customers with carry-in coverage may request optional pickup and return for Rs. 499 per service case, where available."
+    },
+    {
+      "question": "My order arrived three days ago, but I only opened the carton today and found a deep crack from shipping; can I still report it for a transit replacement?",
+      "page": 5,
+      "answer": "No, transit damage, missing items, or incorrect models must be reported within 48 hours of delivery.",
+      "quote": "Report a missing item, incorrect model or visible transit damage within 48 hours of delivery."
+    },
+    {
+      "question": "If your technician inspects my laptop and determines the issue was caused by liquid damage, do I still have to pay the 399 rupee diagnostic fee?",
+      "page": 6,
+      "answer": "The Rs. 399 diagnostic fee applies to out-of-warranty faults, but it is waived if you accept the quoted paid repair within 7 calendar days of receiving the quote.",
+      "quote": "This fee is waived if the customer accepts the quoted paid repair within 7 calendar days of receiving the quote."
+    },
+    {
+      "question": "I placed an order with priority dispatch yesterday, but tracking shows it left the warehouse this morning; can I cancel the order right now and get my 349 rupees back?",
+      "page": 1,
+      "answer": "No, orders cannot be cancelled once they have been dispatched. Once delivered, return policy terms apply, and priority dispatch fees are non-refundable for change-of-mind returns.",
+      "quote": "After dispatch, the order cannot be cancelled; the return policy in section 5 applies once it is delivered."
+    }
+  ],
+  "situations": [
+    "Delivered an Orelven 14 eight days ago, unsealed it to test the display, now wants to return it or upgrade the memory.",
+    "Bought a Serynd 15 three weeks ago; battery runtime feels short, wants to extend warranty and install a second internal drive.",
+    "Neralith 15 charger failed 4 months in; wants free doorstep pickup for service, or advice on diagnostic charges."
+  ]
+}

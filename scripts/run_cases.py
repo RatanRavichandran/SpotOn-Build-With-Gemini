@@ -37,6 +37,7 @@ import argparse
 import asyncio
 import contextvars
 import itertools
+import json
 import logging
 import random
 import re
@@ -54,6 +55,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 CASES = ROOT / "tests" / "cases" / "answers.yaml"
 SAMPLES = ROOT / "data" / "samples"
+PROFILES = ROOT / "tests" / "cases" / "profiles"  # the pinned profile of each sample, <pdf name>.json
 STAGE_TIMEOUT_S = 90.0
 RETRIES = 2  # a case whose model call failed (quota, timeout) is run again, and says so
 CASE_BACKOFF_S = 5.0  # before running a case again after a quota error: 5 s, 10 s, ... plus jitter
@@ -343,10 +345,45 @@ def engage_gate(gate: ModelGate, *, client, embedder, profiler, checker):
 
 def check_gate_used(env: dict) -> list[str]:
     """Callers that made no call through the gate although the run needed them: every run ingests
-    (embedder, profiler) and spots; the checker is expected once a check ran. Any name returned
-    means those calls bypassed the bound."""
-    want = ["spotter", "embedder", "profiler"] + (["checker"] if env.get("checks") else [])
+    (embedder, and the profiler unless profiles are pinned) and spots; the checker is expected once
+    a check ran. Any name returned means those calls bypassed the bound."""
+    profiler = [] if env.get("profile_mode", "pinned") == "pinned" else ["profiler"]
+    want = ["spotter", "embedder", *profiler] + (["checker"] if env.get("checks") else [])
     return [w for w in want if not env["gate"].used.get(w)]
+
+
+_INGESTING = contextvars.ContextVar("run_cases_ingesting", default=None)  # the sample being ingested
+
+
+class ProfileSource:
+    """The profiler the run's KBService uses. "pinned" (the default) gives the checked-in profile
+    of the sample being ingested and asks no model: a profile written live at temperature 0.4 goes
+    into the spotter's and checker's prompts, so one run could pass and the next fail on the same
+    code (Dec 2026). "fresh" asks the live profiler as a real upload does; "save" does that and
+    writes the result as the new pinned profile."""
+
+    def __init__(self, live, mode: str = "pinned", directory: Path = PROFILES):
+        if mode not in ("pinned", "fresh", "save"):
+            raise ValueError(f"unknown profile mode {mode!r}")
+        self.live, self.mode, self.directory = live, mode, directory
+
+    def path(self, doc: str) -> Path:
+        return self.directory / f"{doc}.json"
+
+    async def profile(self, pages: list[str]) -> dict:
+        doc = _INGESTING.get()
+        if doc is None:
+            raise RuntimeError("a profile was asked for outside KBCache.get")
+        if self.mode == "pinned":
+            path = self.path(doc)
+            if not path.exists():
+                raise RuntimeError(f"no pinned profile for {doc} ({path}); write one with --save-profiles")
+            return json.loads(path.read_text(encoding="utf-8"))
+        raw = await self.live.profile(pages)
+        if self.mode == "save":
+            self.directory.mkdir(parents=True, exist_ok=True)
+            self.path(doc).write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return raw
 
 
 class KBCache:
@@ -361,7 +398,11 @@ class KBCache:
     async def get(self, doc: str):
         async with self._locks[doc]:
             if doc not in self._kbs:
-                out = await self.svc.ingest_sample(f"sample-{doc}", self.read(doc))
+                token = _INGESTING.set(doc)  # tells ProfileSource which sample this is
+                try:
+                    out = await self.svc.ingest_sample(f"sample-{doc}", self.read(doc))
+                finally:
+                    _INGESTING.reset(token)
                 self._kbs[doc] = await self.svc.load(out["kb_id"])
             return self._kbs[doc]
 
@@ -559,7 +600,7 @@ def summarize(results: dict[str, list[tuple[bool, float]]], repeat: int,
     return lines, 1 if flaky or failed else 0
 
 
-async def build_env(model_concurrency: int = 4) -> dict:
+async def build_env(model_concurrency: int = 4, profile_mode: str = "pinned") -> dict:
     from agents.checker.agent import Checker, warm_up
     from agents.checker.store import MemoryStore
     from backend.kb import GenaiEmbedder, GenaiProfiler, KBService
@@ -575,8 +616,10 @@ async def build_env(model_concurrency: int = 4) -> dict:
     checker = Checker([], load_pack(settings.pack), settings, embedder=embedder)
     client = engage_gate(gate, client=make_genai_client(settings), embedder=embedder,
                          profiler=profiler, checker=checker)
-    svc = KBService(MemoryStore(), embedder, profiler, settings, load_pack("document"))
+    svc = KBService(MemoryStore(), embedder, ProfileSource(profiler, profile_mode), settings,
+                    load_pack("document"))
     return {"settings": settings, "svc": svc, "kbs": KBCache(svc), "gate": gate, "checker": checker,
+            "profile_mode": profile_mode,
             "checks": 0,
             "make_spotter": lambda pack, hint: Spotter(client, pack, settings, catalog_hint=hint)}
 
@@ -589,6 +632,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--jobs", type=int, default=3, help="cases run at once")
     ap.add_argument("--model-concurrency", type=int, default=4,
                     help="live model calls at once, across all cases")
+    ap.add_argument("--fresh-profile", action="store_true",
+                    help="write each sample's profile live (as a real upload does) instead of using the "
+                         "pinned one in tests/cases/profiles; results can then vary from run to run")
+    ap.add_argument("--save-profiles", action="store_true",
+                    help="like --fresh-profile, and save the new profiles as the pinned ones")
     ap.add_argument("-v", "--verbose", action="store_true", help="show spotter and checker output for every case")
     return ap.parse_args(argv)
 
@@ -609,9 +657,11 @@ async def main(argv: list[str]) -> int:
         return 2
     repeat, jobs = max(1, args.repeat), max(1, args.jobs)
     print(f"=== {len(cases)} case(s) x {repeat} run(s), {jobs} at a time, "
-          f"{args.model_concurrency} model calls at a time", flush=True)
+          f"{args.model_concurrency} model calls at a time, "
+          f"{'live' if args.fresh_profile or args.save_profiles else 'pinned'} profiles", flush=True)
     started = time.monotonic()
-    env = await build_env(args.model_concurrency)
+    mode = "save" if args.save_profiles else "fresh" if args.fresh_profile else "pinned"
+    env = await build_env(args.model_concurrency, mode)
     slots = asyncio.Semaphore(jobs)
     results: dict[str, list[tuple[bool, float]]] = {c["id"]: [] for c in cases}
 

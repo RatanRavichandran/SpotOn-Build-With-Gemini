@@ -1,4 +1,5 @@
 """Plain-code decider: turns checker results into notes, alerts, and log rows."""
+import re
 from typing import Callable
 
 from backend.models import CheckResult, Note
@@ -122,7 +123,7 @@ class Decider:
             return []
         product = check.details.get("product_id")
         if product is None:
-            return []
+            return self._fix_by_passage(check)
         events = []
         for note in self.notes.values():
             c = note.check
@@ -132,6 +133,23 @@ class Decider:
                 and c.type == check.type
                 and c.details.get("product_id") == product
             ):
+                note.status = "fixed"
+                note.color = "green"
+                events.append({"type": "note_update", "note_id": note.id, "status": "fixed"})
+        return events
+
+    def _fix_by_passage(self, check: CheckResult) -> list[dict]:
+        """Document calls have no product id. A correct statement fixes an open note when both rest on
+        the same passage of the document (their quoted sources overlap), whatever words the rep used."""
+        quotes = [s.value for s in check.sources if s.from_ == "document"]
+        if not quotes:
+            return []
+        events = []
+        for note in self.notes.values():
+            if note.status != "open" or note.color not in ("red", "yellow"):
+                continue
+            theirs = [s.value for s in note.check.sources if s.from_ == "document"]
+            if any(_same_passage(a, b) for a in quotes for b in theirs):
                 note.status = "fixed"
                 note.color = "green"
                 events.append({"type": "note_update", "note_id": note.id, "status": "fixed"})
@@ -149,3 +167,15 @@ class Decider:
             "latency_ms": latency_ms,
             "t": t,
         })
+
+
+def _same_passage(a: str, b: str) -> bool:
+    """True when two quotes from a document are the same line, or one holds the other, or share most words."""
+    ta, tb = re.findall(r"[a-z0-9]+", a.lower()), re.findall(r"[a-z0-9]+", b.lower())
+    if len(ta) < 3 or len(tb) < 3:
+        return False
+    sa, sb = " ".join(ta), " ".join(tb)
+    if sa in sb or sb in sa:
+        return True
+    wa, wb = set(ta), set(tb)
+    return len(wa & wb) / len(wa | wb) >= 0.6

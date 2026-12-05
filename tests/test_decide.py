@@ -176,3 +176,23 @@ def test_latency_rounds_not_truncates(decider, clock):
     clock.t = 0.29
     note = decider.on_result(chk(), 0.0)[0]["note"]
     assert note["latency_ms"] == 290
+
+
+def _doc_chk(result, quote, id_=None, type_="SPEC"):
+    from backend.models import Source
+    c = chk(type_=type_, result=result, details={"topic": "approved category"}, id_=id_)
+    return c.model_copy(update={"sources": [Source(**{"from": "document", "record": "p1", "field": "quote", "value": quote})]})
+
+
+def test_a_correct_restatement_fixes_a_document_note_citing_the_same_passage(decider):
+    wrong = decider.on_result(_doc_chk("WRONG", "ACE CARBO NITRIDERS BENGALURU HEAT TREATMENT"), 0.0)[0]["note"]
+    other = decider.on_result(_doc_chk("WRONG", "Eaton Fluid Power Limited Pune cabins not offered", type_="POLICY"), 0.0)[0]["note"]
+    ev = decider.on_result(_doc_chk("CORRECT", "ACE CARBO NITRIDERS BENGALURU HEAT TREATMENT page 1"), 5.0)
+    assert ev == [{"type": "note_update", "note_id": wrong["id"], "status": "fixed"}]
+    assert decider.notes[wrong["id"]].color == "green"
+    assert decider.notes[other["id"]].status == "open"  # a different passage is left alone
+
+
+def test_a_correct_statement_with_no_document_source_fixes_nothing(decider):
+    decider.on_result(_doc_chk("WRONG", "ACE CARBO NITRIDERS BENGALURU HEAT TREATMENT"), 0.0)
+    assert decider.on_result(chk(result="CORRECT", details={"topic": "x"}), 5.0) == []

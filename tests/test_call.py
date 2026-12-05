@@ -779,3 +779,15 @@ async def test_429_before_any_data_is_retried_up_to_the_ceiling():
     with pytest.raises(LiveFatalError):
         await asyncio.wait_for(tr.run(), 1)
     assert len(live.connects) == MAX_FAILURES  # retried, then gave up as "no data", not at once
+
+
+async def test_rep_speech_reserves_their_place_in_the_transcript_once_per_turn():
+    h = Harness(start_msg={**START, "mode": "live"})
+    await h.start()
+    await h.session.on_audio(0, b"\x00" * 1280)  # silence: nothing to announce
+    assert not [e for e in h.events("transcript") if e["side"] == "rep"]
+    await h.session.on_audio(0, b"\x10" * 1280)  # speech
+    await h.session.on_audio(0, b"\x10" * 1280)  # same turn: not announced again
+    await h.stop()
+    held = [e for e in h.events("transcript") if e["side"] == "rep"]
+    assert held == [{"type": "transcript", "side": "rep", "turn_id": "rep-t-001", "text": "", "final": False}]

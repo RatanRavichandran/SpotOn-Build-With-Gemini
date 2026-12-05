@@ -4,6 +4,7 @@ transcribers (rep, customer) -> turn groupers -> spot -> check (max 4 at once) -
 with a decider ticker (manager alerts) and the per-call cap timer. Every event for the browser
 goes through one outbox/sender task so frames are written by a single writer, in order.
 """
+import array
 import asyncio
 import logging
 import time
@@ -29,6 +30,7 @@ log = logging.getLogger(__name__)
 
 SIDES = ("rep", "customer")
 AI_TURN_SILENCE_MS = 6000
+SPEECH_RMS = 1200  # int16 level that counts as the rep speaking (quiet room noise is far below)
 CHANNEL_SIDES = {0: "rep", 1: "customer"}
 MANAGER_EVENTS = frozenset({"alert", "note_update", "summary"})
 ASK_EVENTS = frozenset({"ask_transcript", "ask_done"})
@@ -151,6 +153,7 @@ class CallSession:
         self.clock = clock
         self._sleep = sleep
         self._poll_s = poll_s
+        self._announced_rep_turn = ""
         self._tick_s = tick_s
 
         self.customer_id: str | None = start_msg.get("customer_id")
@@ -332,9 +335,26 @@ class CallSession:
             return
         if side == "customer" and self._customer is not None:
             return  # the AI customer is not fed from the browser
+        if side == "rep" and self.start_msg.get("mode") != "replay":
+            self._announce_rep_speech(pcm)
         await self._transcribers[side].send(pcm)
         if side == "rep" and self._customer is not None:
             await self._customer.send(pcm)  # so the customer can hear the answer and reply
+
+    def _announce_rep_speech(self, pcm: bytes) -> None:
+        """Tell the page the rep has started talking, so their line sits where they spoke.
+
+        The rep's words are transcribed a second or two after they are said, by which time
+        the AI customer may already be asking the next question. An empty transcript event for
+        the turn that is about to open makes the page reserve the rep's place at once."""
+        g = self._groupers["rep"]
+        turn_id = g.next_turn_id
+        if turn_id == self._announced_rep_turn or len(pcm) < 2:
+            return
+        samples = array.array("h", pcm[: len(pcm) // 2 * 2])
+        if (sum(x * x for x in samples) / len(samples)) ** 0.5 >= SPEECH_RMS:
+            self._announced_rep_turn = turn_id
+            self._emit({"type": "transcript", "side": "rep", "turn_id": turn_id, "text": "", "final": False})
 
     async def on_control(self, msg: dict) -> None:
         if self._ended:

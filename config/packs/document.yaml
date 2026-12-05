@@ -20,6 +20,10 @@ domain_prompt: >-
   statement that something is merely allowed. For example, the customer asks "How long after
   discharge can I claim post-hospitalisation expenses?" and the rep says "Like immediately." Then
   `text` is "The time window to claim post-hospitalisation expenses after discharge is immediate."
+  A vague size word that answers a "how much" or "what fee" question ("It's a lot.", "Very
+  little.", "It's expensive.", "Nothing much.") is a claim too: write it as a sentence about that
+  amount, for example "The annual debit card fee on the Canopy account is high." Do not drop it
+  because it has no number.
 
 vocab: []
 

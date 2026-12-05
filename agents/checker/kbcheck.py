@@ -70,6 +70,10 @@ How to decide:
    500"), compare that value with the document's. A different value is WRONG even though the thing
    it describes is not forbidden: "you can claim immediately" is WRONG if the document gives a
    number of days to claim.
+   A vague size word ("a lot", "high", "expensive", "very little", "cheap") is WRONG when the
+   document's value clearly contradicts it: calling a fee "high" when the document says it is
+   Rs. 0, none or free, or "free" or "low" when the document gives a large amount. Otherwise a
+   vague word alone cannot be judged, so do not call it WRONG.
 3. If the passages do not say, the result is CANT_TELL. A document that does not mention
    something never makes a statement WRONG, and neither does a passage saying a detail is "not
    stated", "not provided" or "not supplied": that means the document cannot settle the claim, so

@@ -413,6 +413,19 @@ export function renderCall({ root, query }: RouteContext): View {
 
   const onTranscript = (ev: Extract<ServerEvent, { type: "transcript" }>) => {
     const row = rowFor(ev.side, ev.turn_id);
+    if (!ev.final && !ev.text) {
+      // "The rep started talking": hold their place in the transcript until the words arrive.
+      if (!row.partial) {
+        row.text.textContent = "…";
+        window.setTimeout(() => {
+          if (!row.partial && row.bubble.classList.contains("partial")) {
+            row.bubble.remove();
+            rows.delete(ev.turn_id);
+          }
+        }, 6000);
+      }
+      return;
+    }
     if (ev.side === "rep") lastRep = ev.turn_id;
     if (ev.final) {
       // The final text of a turn that merged with a held one carries only the new words.

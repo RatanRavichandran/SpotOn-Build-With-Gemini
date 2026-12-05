@@ -174,6 +174,25 @@ it("routes held space-bar speech to Ask and pauses rep input until the private a
   }
 });
 
+it("holds the rep's place in the transcript when they start talking, before the words arrive", async () => {
+  const { root, view, start } = setup("live");
+  liveTracks();
+  ws.send.mockReturnValue(true);
+  try {
+    start();
+    await vi.waitFor(() => expect(ws.start).toHaveBeenCalledOnce());
+    const onTranscript = ws.on.mock.calls.find(([type]) => type === "transcript")![1];
+    onTranscript({ type: "transcript", side: "customer", turn_id: "customer-t-001", text: "How long?", final: false });
+    onTranscript({ type: "transcript", side: "rep", turn_id: "rep-t-001", text: "", final: false });
+    onTranscript({ type: "transcript", side: "customer", turn_id: "customer-t-002", text: "And the fee?", final: false });
+    onTranscript({ type: "transcript", side: "rep", turn_id: "rep-t-001", text: "Seven days.", final: false });
+    const bubbles = [...root.querySelectorAll(".transcript .bubble")].map((b) => b.textContent);
+    expect(bubbles).toEqual(["CustomerHow long?", "RepSeven days.", "CustomerAnd the fee?"]);
+  } finally {
+    view.dispose?.();
+  }
+});
+
 it("keeps replay ducked until the private audio finishes playing", async () => {
   const mic = { stop: vi.fn() };
   vi.mocked(micSource).mockResolvedValue(mic);

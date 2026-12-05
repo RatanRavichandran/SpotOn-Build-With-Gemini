@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, UUID4, ValidationError, field_validator
 
 from backend.actions import approve_action
-from backend.after_call_client import DRAFT_BODY_LIMIT, AfterCallClient
+from backend.after_call_client import AFTER_CALL_TIMEOUT_S, DRAFT_BODY_LIMIT, AfterCallClient
 from backend.analyst_client import (
     REQUEST_WINDOW_S, AnalystAnswer, AnalystBusy, AnalystClient, AnalystRequestBudget, AnalystSessionLimit,
 )
@@ -388,6 +388,10 @@ def create_app(settings=default_settings,
         run_task = asyncio.create_task(_run_then_close(ws, session))
         try:
             await _pump(ws, session)  # until the client disconnects or the call has ended
+            if session.ended:
+                # The call ended itself (cap): returning now would drop the socket while the
+                # session still sends its ended status and summary. Wait for it to hang up.
+                await asyncio.wait([run_task], timeout=AFTER_CALL_TIMEOUT_S + 5)
         finally:  # nothing awaited here: the handler may already be cancelled
             _background(_finish_call(session, run_task, hub))
 

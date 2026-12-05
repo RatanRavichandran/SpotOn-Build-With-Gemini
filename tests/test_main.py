@@ -1,4 +1,5 @@
 """WebSocket API tests: TestClient with fake deps (no network, no credentials)."""
+import asyncio
 import time
 
 import pytest
@@ -15,14 +16,37 @@ from tests.test_call import PACK, START, FakeChecker, FakeLive, FakeSpotter, Rec
 ORIGIN = "https://spot-on.example"
 
 
+def _hang_up_when_handler_returns(app):
+    """Like uvicorn: once a WebSocket handler returns, the connection is gone and later sends fail.
+    (TestClient keeps the streams open after the handler returns, which hides that.)"""
+    async def asgi(scope, receive, send):
+        if scope["type"] != "websocket":
+            return await app(scope, receive, send)
+        gone = False
+
+        async def guarded_send(message):
+            if gone:
+                raise RuntimeError("the connection was closed when the handler returned")
+            await send(message)
+
+        try:
+            await app(scope, receive, guarded_send)
+        finally:
+            gone = True
+            await send({"type": "websocket.close", "code": 1006})
+    return asgi
+
+
 class App:
-    def __init__(self, **settings_update):
+    def __init__(self, after_call_delay_s: float = 0.0, hang_up_on_return: bool = False, **settings_update):
         self.live = FakeLive()
         self.logger = RecordingLogger()
         self.summary = AfterCall(summary="ok", checked=0, fixed=0, open=[], drafts=[])
         s = settings.model_copy(update={"allowed_origin": ORIGIN, "alert_s": 1, **settings_update})
 
         async def after_call(call_id):
+            if after_call_delay_s:
+                await asyncio.sleep(after_call_delay_s)
             return self.summary
 
         def deps(hub):
@@ -31,7 +55,8 @@ class App:
                             logger=self.logger, after_call=after_call, live_factory=self.live,
                             settings=s, vocab=PACK.vocab, hub=hub)
 
-        self.client = TestClient(create_app(s, deps))
+        app = create_app(s, deps)
+        self.client = TestClient(_hang_up_when_handler_returns(app) if hang_up_on_return else app)
 
     def wait_finished(self):
         deadline = time.monotonic() + 2
@@ -126,6 +151,27 @@ def test_call_end_message_ends_call_and_summary_reaches_manager(a):
     assert a.live.sessions["rep"][0].audio == [b"\x01" * 1280]
     assert a.live.sessions["customer"][0].audio == [b"\x02" * 1280]
     assert [(c, r) for c, r, _ in a.logger.finished] == [("c1", "user")]
+
+
+def test_call_that_hits_the_cap_still_sends_status_and_summary_while_audio_flows():
+    # Found in e2e testing: at the time limit the rep's page said "Lost the connection" and got no
+    # summary, because the socket handler stopped as soon as the call was marked ended (on the next
+    # audio frame) and the socket was torn down while the session was still sending its last events.
+    app = App(call_cap_s=0.3, after_call_delay_s=0.3, hang_up_on_return=True)  # the summary takes a moment, as the agent does
+    with app.client:
+        with app.client.websocket_connect("/ws/call/cap1", headers={"origin": ORIGIN}) as ws:
+            ws.send_json(START)
+            assert ws.receive_json()["state"] == "live"
+            events = []
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not any(e.get("type") == "summary" for e in events):
+                ws.send_bytes(b"\x00" + b"\x01" * 1280)  # the mic keeps streaming, as in the browser
+                try:
+                    events.append(ws.receive_json())
+                except WebSocketDisconnect:
+                    break
+    assert {"type": "status", "state": "ended", "reason": "cap"} in events
+    assert any(e.get("type") == "summary" for e in events), events
 
 
 def test_socket_close_ends_call_as_disconnect(a):

@@ -156,3 +156,48 @@ def test_nova_prompts_are_unchanged_by_the_document_work():
     assert "- Turns by the customer yield only CUSTOMER_FACT; never emit other types for them.\n" in system
     doc = Spotter(None, load_pack("document"), Settings())._system
     assert "never yield statements" in doc and "live customer phone call" in doc
+
+
+def _non_answer(text='The answer to whether the fee applies if it is outside warranty is: "Don\'t change your mind."'):
+    return Statement(id="s-0003", speaker="rep", type="POLICY", turn_id="t1", t_spoken_end=1.0,
+                     text=text, details={"topic": "fee", "non_answer": True})
+
+
+def test_a_non_answer_judged_correct_is_sent_back_once(monkeypatch):
+    # live: the passage answered the customer's yes or no question and the model called the rep's
+    # nonsense reply CORRECT, so no note
+    kb, pack, checker = setup()
+    calls = []
+
+    async def fake(msg, config):
+        calls.append(msg)
+        return reply("CORRECT" if len(calls) == 1 else "PARTLY_RIGHT",
+                     "The refund is the premium less a fixed Rs. 250 fee")
+
+    monkeypatch.setattr(checker, "_hedged", fake)
+    res = run(checker.check(_non_answer(), CallContext(None, None, "en", kb=kb, pack=pack)))
+    assert res.result == "PARTLY_RIGHT" and len(calls) == 2
+    assert "never CORRECT" in calls[1]
+
+
+def test_an_ordinary_claim_can_still_be_correct(monkeypatch):
+    kb, pack, checker = setup()
+
+    async def fake(msg, config):
+        return reply("CORRECT", "The refund is the premium less a fixed Rs. 250 fee")
+
+    monkeypatch.setattr(checker, "_hedged", fake)
+    res = run(checker.check(stmt("The fee is Rs. 250"), CallContext(None, None, "en", kb=kb, pack=pack)))
+    assert res.result == "CORRECT"
+
+
+def test_a_yes_or_no_non_answer_keeps_the_whole_question():
+    doc = Spotter(None, load_pack("document"), Settings())._system
+    assert "The answer to whether <the customer's whole question as a plain clause> is:" in doc
+    assert "LAST question" in doc
+    # a bare yes or no answers the question, and a what or how question keeps the plain form
+    assert '("Yes.", "No.", "Yep.") answers a yes or no question' in doc and "never a non-answer" in doc
+    assert 'keeps the `The <thing asked about> is:` form' in doc
+    rule = _doc_instruction(non_answer=True)
+    assert "The answer to whether <question> is:" in rule and "plain yes or no" in rule
+    assert "never makes the result CORRECT" in rule

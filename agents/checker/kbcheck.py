@@ -54,12 +54,17 @@ NON_ANSWER_RULE = """   NON-ANSWERS: this statement has non_answer = true and it
    value, so nothing can contradict it. A vague condition ("if it doesn't get wet") that agrees
    with part of the document, or that the document does not address, is not a contradiction even
    when it leaves conditions out. Otherwise the result is PARTLY_RIGHT, never WRONG and never
-   CORRECT: the rep left out the fact the customer needed. Find the document's real answer to what
+   CORRECT: the rep left out the fact the customer needed. A passage that answers the question
+   never makes the result CORRECT, because the rep's words did not give that answer. Find the document's real answer to what
    was asked: put it in right_fact with the page, and make say_this the rep giving that whole
    answer in one sentence, not only the part the rep touched on (for example "The Serynd 16 costs
-   Rs. 1,04,990.", or for the conditions of a claim, every condition the document states). Quote
-   the passage that holds it and set seriousness HIGH. If the passages do not hold the answer, the
-   result is CANT_TELL with seriousness HIGH.
+   Rs. 1,04,990.", or for the conditions of a claim, every condition the document states). When
+   the text reads `The answer to whether <question> is: ...`, the customer asked a yes or no
+   question: say_this starts with the plain yes or no for the customer's situation as asked, then
+   gives the condition, exception or waiver the document attaches to it (for example "Yes, the
+   fee applies when ..., but it is waived if ..."); repeating only an amount or fact the question
+   already named does not answer it. Quote the passage that holds it and set seriousness HIGH.
+   If the passages do not hold the answer, the result is CANT_TELL with seriousness HIGH.
 """
 
 

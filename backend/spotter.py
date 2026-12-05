@@ -24,6 +24,9 @@ NUMERIC_KEYS = frozenset({"storage", "price", "amount", "months", "count",
 # Yes/no detail keys. non_answer: on a document call, the rep's reply gave no usable value for
 # what the customer asked (see config/packs/document.yaml).
 BOOL_KEYS = frozenset({"non_answer"})
+# The written form of a non-answer: `The <thing asked about> is: "<rep's words>"`. A statement in
+# that form is a non-answer even when the model forgot the flag (live: it then came back CORRECT).
+NON_ANSWER_FORM = re.compile(r"\b(is|are):\s*[\"“].*[\"”]\s*\.?\s*$", re.S)
 
 
 def _coerce(key: str, value: str):
@@ -74,6 +77,7 @@ class Spotter:
         self.settings = settings
         self.catalog_hint = catalog_hint
         self._n = 0  # statement counter: ids unique across the whole call
+        self._non_answers = "non_answer" in pack.domain_prompt  # the pack asks for the non-answer form
         self._system = self._build_system()
 
     def _build_system(self) -> str:
@@ -106,9 +110,15 @@ class Spotter:
     def _contents(self, turn: Turn, history: list[Turn], customer_id: str) -> str:
         recent = history[-self.settings.context_turns:]
         hist = "\n".join(f"[{t.side}] {t.text}" for t in recent) or "(none)"
+        replying_to = ""
+        if self._non_answers and turn.side == "rep" and recent and recent[-1].side == "customer":
+            # name the question the rep is replying to, so a reply that does not answer it (a
+            # non-answer) is judged against that question, not against earlier talk
+            replying_to = f"The rep is replying to the customer's question: {recent[-1].text}\n\n"
         return (
             f"Customer id: {customer_id}\n"
             f"Earlier turns:\n{hist}\n\n"
+            f"{replying_to}"
             f"Turn to analyse (speaker: {turn.side}):\n{turn.text}"
         )
 
@@ -137,7 +147,10 @@ class Spotter:
             if r.type not in self.pack.statement_types:
                 continue
             self._n += 1
+            details = r.details_dict()
+            if self._non_answers and NON_ANSWER_FORM.search(r.text):
+                details["non_answer"] = True
             out.append(Statement(id=f"s-{self._n:04d}", speaker=turn.side, type=r.type,
-                                 text=r.text, details=r.details_dict(), turn_id=turn.id,
+                                 text=r.text, details=details, turn_id=turn.id,
                                  t_spoken_end=turn.t_end))
         return SpotResult(out, raw.needs_more_context)

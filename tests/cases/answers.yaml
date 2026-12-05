@@ -232,4 +232,5 @@
   rep_reply: Well, money doesn't grow on trees.
   expect: yellow
   # the document: paying only the minimum amount due avoids the late fee
-  say_this_has: ["avoid", "no late fee", "not be charged", "won't be charged", "not charged", "isn't charged", "not assessed"]
+  say_this_has: ["avoid", "no late fee", "not be charged", "won't be charged", "not charged", "isn't charged",
+                 "not assessed", "not apply", "doesn't apply", "won't apply"]

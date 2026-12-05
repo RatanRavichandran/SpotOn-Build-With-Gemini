@@ -307,6 +307,11 @@ class Checker:
         echo = {"id": stmt.id, "speaker": stmt.speaker, "type": stmt.type, "text": stmt.text,
                 "details": stmt.details}
         merged = CheckResult.model_validate({**verdict, **echo})
+        if merged.result == "CORRECT" and stmt.details.get("non_answer") is True:
+            # the passages answering the customer's question does not make the rep's words an answer
+            raise ValueError("this statement is a non-answer: the rep's words gave no answer, so the "
+                             "result is never CORRECT; use PARTLY_RIGHT with the document's real answer "
+                             "in right_fact and say_this, or CANT_TELL")
         if merged.result != "CANT_TELL" and not quote_is_supported(merged.sources, facts["passages"]):
             raise ValueError("every source must quote text copied exactly from one of the passages")
         return json.dumps({**verdict, **echo}, ensure_ascii=False)

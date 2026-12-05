@@ -86,6 +86,11 @@ const PAIRS: [string, string][] = [
   ["--hy-night-text", "--hy-dark"],
   ["--hy-on-primary", "--hy-primary"],
   ["--hy-on-danger", "--hy-danger"],
+  ["--hy-muted", "--hy-blue-tint"],
+  ["--hy-yellow-text", "--hy-blue-tint"],
+  ["--hy-night-muted", "--hy-night"],
+  ["--hy-night-muted", "--hy-dark"],
+  ["--hy-night-text", "--hy-night-bubble"],
 ];
 
 describe("colour tokens", () => {
@@ -98,6 +103,8 @@ describe("colour tokens", () => {
     it(`${name}: the focus ring and outline reach 3:1 on the page`, () => {
       expect(contrast(resolve(set, "--hy-focus"), resolve(set, "--hy-bg"))).toBeGreaterThanOrEqual(3);
       expect(contrast(resolve(set, "--hy-outline"), resolve(set, "--hy-bg"))).toBeGreaterThanOrEqual(3);
+      expect(contrast(resolve(set, "--hy-night-focus"), resolve(set, "--hy-dark"))).toBeGreaterThanOrEqual(3);
+      expect(contrast(resolve(set, "--hy-night-focus"), resolve(set, "--hy-night"))).toBeGreaterThanOrEqual(3);
     });
   }
 
@@ -260,5 +267,34 @@ describe("landing in the new language", () => {
 
   it("styles the footer toggle", () => {
     expect(styles).toMatch(/\.theme-toggle \{/);
+  });
+});
+
+describe("call, manager, ask, results and summary views", () => {
+  const rules = styles.slice(styles.indexOf("}") + 1); // everything after the :root aliases
+
+  it("keeps the legacy palette and fonts out of styles.css", () => {
+    for (const hex of LEGACY) expect(styles.toUpperCase()).not.toContain(hex);
+    expect(styles).not.toMatch(/Instrument/);
+  });
+
+  it("uses no fixed light or cream colours that would not follow dark mode", () => {
+    expect(rules).not.toMatch(/#fff|#ffffff|#eef2f0|rgba\(\s*(238|246|255)\s*,/i);
+  });
+
+  it("puts no text on the yellow fill", () => {
+    for (const sel of [".bubble.rep", ".ask-user", '.hold-ask[aria-pressed="true"]', ".summary-counts > div:nth-child(3)"]) {
+      expect(body(rules, sel), sel).not.toMatch(/var\(--hy-amber\)/);
+    }
+  });
+
+  it("gives rep bubbles the rep tokens and pills a green container", () => {
+    expect(body(rules, ".bubble.rep")).toMatch(/background:\s*var\(--rep-bg\);\s*color:\s*var\(--rep-fg\)/);
+    expect(body(rules, ".livedot")).toMatch(/background:\s*var\(--green-bg\)/);
+  });
+
+  it("uses the light focus ring on dark panels and styles the selection", () => {
+    expect(rules).toMatch(/\.col:first-child[^{]*\{[^}]*--hy-focus:\s*var\(--hy-night-focus\)/);
+    expect(rules).toMatch(/::selection\s*\{[^}]*background/);
   });
 });

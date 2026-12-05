@@ -42,6 +42,9 @@
   /* Color · night and status */
   --hy-night: #202124;
   --hy-night-text: #E8EAED;
+  --hy-night-muted: #BDC1C6;
+  --hy-night-bubble: #3C4043;
+  --hy-night-focus: #8AB4F8;
   --hy-live: #137333;
   --hy-ok: #34A853;
 
@@ -156,6 +159,9 @@
   --hy-on-danger: #601410;
   --hy-night: #1E1F20;
   --hy-night-text: #E3E3E3;
+  --hy-night-muted: #BDC1C6;
+  --hy-night-bubble: #333537;
+  --hy-night-focus: #8AB4F8;
   --hy-live: #81C995;
   --hy-ok: #81C995;
 }
@@ -192,6 +198,9 @@
   --hy-on-danger: #601410;
   --hy-night: #1E1F20;
   --hy-night-text: #E3E3E3;
+  --hy-night-muted: #BDC1C6;
+  --hy-night-bubble: #333537;
+  --hy-night-focus: #8AB4F8;
   --hy-live: #81C995;
   --hy-ok: #81C995;
 }

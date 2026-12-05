@@ -93,6 +93,7 @@ class Customer:
                 if sc is None:
                     continue
                 if sc.interrupted:
+                    self._on_turn_done()  # what it had said so far is a finished (cut-off) turn
                     self._on_event({"type": "customer", "state": "interrupted"})
                 if sc.output_transcription and sc.output_transcription.text:
                     self._on_text(sc.output_transcription.text)

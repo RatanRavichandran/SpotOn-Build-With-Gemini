@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { forgetUpload, pdfProblem, rememberUpload, storedUpload, uploadPdf } from "./kb";
-import { byodCard } from "./views/landing";
+import { talkCard } from "./views/landing";
 import { sourceLine } from "./views/call";
 import { CallSocket } from "./ws";
 
 const DOC = { kb_id: "K".repeat(22), title: "Guide", pages: 3, business: "Acme", sample_questions: ["What is the premium?"] };
 
 beforeEach(() => sessionStorage.clear());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 it("keeps an upload's key in sessionStorage only", () => {
   rememberUpload(DOC);
@@ -44,23 +44,26 @@ it("shows the server's refusal in words", async () => {
   await expect(uploadPdf(new File(["%PDF-"], "g.pdf"), fetcher as unknown as typeof fetch)).rejects.toThrow("5 documents a day");
 });
 
-it("the start link is disabled until a document is chosen, and an upload never puts its key in the URL", async () => {
+it("starts the scripted store call by default, and an upload's key is never in the URL", async () => {
+  vi.stubEnv("VITE_ENABLE_BYOD", "true");
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ samples: [{ ...DOC, kb_id: "sample-guide" }] }) }));
-  rememberUpload(DOC);
-  const card = byodCard();
+  const card = talkCard();
   const start = card.querySelector<HTMLAnchorElement>("a.btn.primary")!;
-  expect(start.classList.contains("disabled")).toBe(false);
-  expect(start.getAttribute("href")).toContain("doc=upload");
-  expect(start.getAttribute("href")).not.toContain(DOC.kb_id);
-  await vi.waitFor(() => expect(card.querySelector('input[type="radio"]')).not.toBeNull());
-  card.querySelector<HTMLInputElement>('input[type="radio"]')!.dispatchEvent(new Event("change"));
-  expect(start.getAttribute("href")).toContain("doc=sample-guide");
-});
-
-it("nothing is chosen at first, so Start is disabled", () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ samples: [] }) }));
-  const start = byodCard().querySelector("a.btn.primary")!;
-  expect(start.getAttribute("aria-disabled")).toBe("true");
+  expect(start.getAttribute("href")).toContain("mode=talk");
+  rememberUpload(DOC);
+  const again = talkCard();
+  const href = again.querySelector<HTMLAnchorElement>("a.btn.primary")!.getAttribute("href")!;
+  expect(href).toContain("doc=upload");
+  expect(href).not.toContain(DOC.kb_id);
+  await vi.waitFor(() => expect(again.querySelector('input[value="sample-guide"]')).not.toBeNull());
+  const sample = again.querySelector<HTMLInputElement>('input[value="sample-guide"]')!;
+  sample.checked = true;
+  sample.dispatchEvent(new Event("change"));
+  expect(again.querySelector<HTMLAnchorElement>("a.btn.primary")!.getAttribute("href")).toContain("doc=sample-guide");
+  const store = again.querySelector<HTMLInputElement>('input[value="store"]')!;
+  store.checked = true;
+  store.dispatchEvent(new Event("change"));
+  expect(again.querySelector<HTMLAnchorElement>("a.btn.primary")!.getAttribute("href")).toContain("mode=talk");
 });
 
 it("cites a document by title and page, and the store by collection and record", () => {

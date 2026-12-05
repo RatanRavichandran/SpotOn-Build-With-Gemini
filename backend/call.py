@@ -28,6 +28,7 @@ from config.settings import settings as default_settings
 log = logging.getLogger(__name__)
 
 SIDES = ("rep", "customer")
+AI_TURN_SILENCE_MS = 6000
 CHANNEL_SIDES = {0: "rep", 1: "customer"}
 MANAGER_EVENTS = frozenset({"alert", "note_update", "summary"})
 ASK_EVENTS = frozenset({"ask_transcript", "ask_done"})
@@ -168,8 +169,13 @@ class CallSession:
             self._spotter = deps.spotter()
         self._decider = deps.decider_factory(clock)
         self._logged_rows = 0
-        self._groupers = {s: TurnGrouper(s, self.settings.turn_silence_ms, clock,
-                                         max_joins=self.settings.max_joins) for s in SIDES}
+        # The AI customer's words arrive in bursts with pauses between them, so its turn ends when the
+        # model says it is done (or is interrupted), with a long silence only as a safety net.
+        ai_customer = kb is not None and deps.customer_factory is not None
+        self._groupers = {
+            s: TurnGrouper(s, AI_TURN_SILENCE_MS if (ai_customer and s == "customer") else self.settings.turn_silence_ms,
+                           clock, max_joins=self.settings.max_joins)
+            for s in SIDES}
         self._held: dict[str, Turn | None] = {s: None for s in SIDES}  # awaiting a join
         self._transcribers = {
             s: LiveTranscriber(s, self.settings, self._pack.vocab if self._pack is not None else deps.vocab,

@@ -219,13 +219,25 @@ h1, h2, h3 { margin: 0; }
 .kb-preview ul { margin: 4px 0 0 18px; padding: 0; }
 .kb-viewer { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
 .kb-frame { width: 100%; height: 420px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-.kb-qa { margin-top: 6px; }
-.kb-qa summary, .kb-a summary { cursor: pointer; font-weight: 600; }
-.kb-qa ol { margin: 8px 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.kb-a { margin-top: 2px; }
-.kb-a summary { font-weight: 400; font-size: 0.9em; }
-.kb-a p { margin: 4px 0 0; padding: 6px 10px; border-left: 3px solid var(--line); }
 .kb-actions { display: flex; gap: 12px; align-items: center; }
 .btn.disabled { opacity: .5; pointer-events: none; }
 blockquote.quote { margin: 6px 0 0; padding: 4px 10px; border-left: 3px solid var(--line); font-size: .85rem; color: var(--muted, #555); }
 ol.questions { margin: 6px 0 0 20px; }
+
+/* Questions & answers: a side panel over the page, so opening it never pushes the call out of view */
+.qa-wrap { position: relative; display: inline-flex; }
+.kb-call-qa { display: inline-flex; }
+.kb-title { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.qa-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(380px, 100vw); z-index: 40; background: var(--surface); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0,0,0,.14); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; font-weight: 400; }
+.qa-drawer.hidden { display: none; }
+.qa-head { display: flex; justify-content: space-between; align-items: center; }
+.qa-head h2 { margin: 0; font-size: 1.1rem; }
+.qa-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.qa-question { width: 100%; text-align: left; font: inherit; font-weight: 600; background: var(--cust-bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; color: inherit; }
+.qa-question[aria-expanded="true"] { border-color: var(--green); }
+.qa-answer { margin: 4px 0 0 8px; padding: 6px 10px; border-left: 3px solid var(--green); }
+.qa-answer p { margin: 0 0 4px; }
+.qa-answer.hidden { display: none; }
+@media (max-width: 700px) {
+  .qa-drawer { top: auto; left: 0; width: 100%; height: 55vh; border-left: 0; border-top: 1px solid var(--line); box-shadow: 0 -8px 24px rgba(0,0,0,.14); }
+}

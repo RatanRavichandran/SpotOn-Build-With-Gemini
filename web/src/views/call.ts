@@ -13,7 +13,7 @@ import type { CallInfo, Lang, Mode, Note, NoiseLevel, ServerEvent, Side } from "
 import { loadCalls } from "./landing";
 import { renderSummary } from "./summary";
 import { listSamples, storedUpload } from "../kb";
-import { qaPanel } from "./kb-qa";
+import { qaDrawer } from "./kb-qa";
 
 const END_MESSAGES: Record<string, string> = {
   user: "The call was ended.",
@@ -148,9 +148,9 @@ export function renderCall({ root, query }: RouteContext): View {
   const hintBar = el("p", { class: `notice small${interactive ? "" : " hidden"}` },
     mode === "live" ? "Use headphones. Before holding to ask, mute your microphone in the separate meeting." : HEADPHONES,
     " ", PRIVACY);
-  const qaSlot = el("div", { class: mode === "kb" ? "kb-call-qa" : "hidden" }); // questions with correct answers
+  const qaSlot = el("span", { class: mode === "kb" ? "kb-call-qa" : "hidden" }); // questions with correct answers
   if (mode === "kb") {
-    const show = (qa: import("../kb").KbQa[] | undefined) => { if (qa?.length) qaSlot.replaceChildren(qaPanel(qa)); };
+    const show = (qa: import("../kb").KbQa[] | undefined) => { if (qa?.length) qaSlot.replaceChildren(qaDrawer(qa)); };
     if (upload) show(upload.qa);
     else listSamples().then((all) => show(all.find((s) => s.kb_id === kbId)?.qa), () => {});
   }
@@ -167,12 +167,11 @@ export function renderCall({ root, query }: RouteContext): View {
 
   root.append(
     el("main", { class: "call" },
-      el("header", { class: "call-head" }, title, mode === "replay" && SNR_DB[noise] ? el("span", { class: "chip warn noise-chip" }, `Store-floor noise: ${noise === "busy" ? "busy" : "very busy"} (${SNR_DB[noise]} dB)`) : null, clock, liveDot, chip),
+      el("header", { class: "call-head" }, title, mode === "replay" && SNR_DB[noise] ? el("span", { class: "chip warn noise-chip" }, `Store-floor noise: ${noise === "busy" ? "busy" : "very busy"} (${SNR_DB[noise]} dB)`) : null, qaSlot, clock, liveDot, chip),
       banner,
       summaryStatus,
       hintBar,
       scriptPanel,
-      qaSlot,
       el("div", { class: "cols" },
         el("section", { class: "col" }, el("h2", {}, "Transcript"), transcript),
         el("section", { class: "col" }, el("h2", {}, "Notes"), notesCol)),

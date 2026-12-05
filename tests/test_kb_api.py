@@ -176,3 +176,29 @@ def test_the_customer_failing_to_start_hands_the_questions_to_the_page():
                 if ev.get("type") == "customer" and ev.get("state") == "unavailable":
                     break
             assert events[-1]["questions"][0] == "What is the Cove premium?"
+
+
+def test_a_sentence_spoken_in_bursts_stays_in_one_customer_turn(a):
+    """Gaps between transcription bursts must not split the AI customer's sentence into several turns."""
+    kb_id = upload(a).json()["kb_id"]
+    with a.client.websocket_connect("/ws/call/c4") as ws:
+        ws.send_json({"type": "start", "mode": "kb", "kb_id": kb_id, "lang": "en"})
+        assert ws.receive_json()["state"] == "live"
+        deadline = time.monotonic() + 2
+        while not a.live.sessions["customer"] and time.monotonic() < deadline:
+            time.sleep(0.01)
+        cust = a.live.sessions["customer"][0]
+        cust.inbox.put_nowait(_out("Hi, I wanted to ask"))
+        time.sleep(settings.turn_silence_ms / 1000 + 0.4)  # longer than the rep-side silence rule
+        cust.inbox.put_nowait(_out("about the Cove premium."))
+        cust.inbox.put_nowait(complete_msg())
+        events = []
+        while time.monotonic() < deadline + 5:
+            ev = ws.receive_json()
+            if ev.get("type") == "transcript":
+                events.append(ev)
+                if ev["final"]:
+                    break
+        assert len({e["turn_id"] for e in events}) == 1
+        assert events[-1]["text"] == "Hi, I wanted to ask about the Cove premium."
+        ws.send_json({"type": "end"})

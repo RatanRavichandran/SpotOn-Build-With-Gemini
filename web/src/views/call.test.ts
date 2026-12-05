@@ -533,3 +533,52 @@ it("leads each note card with a status icon matching its colour and keeps the ti
     view.dispose?.();
   }
 });
+
+it("marks the call root while the rep is live, while a turn is being checked and while the AI customer speaks", async () => {
+  const { root, view, start } = setup("live");
+  liveTracks();
+  const sources: Array<{ onended: (() => void) | null }> = [];
+  vi.stubGlobal("AudioContext", class {
+    state = "running";
+    currentTime = 0;
+    destination = {};
+    audioWorklet = { addModule: vi.fn() };
+    async resume() {}
+    async close() { this.state = "closed"; }
+    createBuffer(_c: number, n: number) { return { duration: n / 24000, getChannelData: () => new Float32Array(n) }; }
+    createBufferSource() {
+      const s = { buffer: null, onended: null as (() => void) | null, connect: vi.fn(), start: vi.fn(), stop: vi.fn() };
+      sources.push(s);
+      return s;
+    }
+  });
+  try {
+    start();
+    await vi.waitFor(() => expect(ws.start).toHaveBeenCalledOnce());
+    const on = (type: string) => ws.on.mock.calls.find(([t]) => t === type)![1];
+    const call = root.querySelector(".call")!;
+    on("status")({ type: "status", state: "live", reason: null });
+    expect(call.classList.contains("is-rep-live")).toBe(true);
+
+    on("turn_closed")({ type: "turn_closed", turn_id: "t1", side: "rep" });
+    expect(call.classList.contains("is-checking")).toBe(true);
+    on("note")({ type: "note", note: {
+      id: "n1", seq: 1, color: "red", status: "open", latency_ms: 900, created_at: 0, timings: {}, turn_id: "t1",
+      check: { id: "n1", speaker: "rep", type: "PRICE", text: "x", details: {}, result: "WRONG", confidence: 1,
+        seriousness: "HIGH", sources: [], right_fact: "y", say_this: null },
+    } });
+    expect(call.classList.contains("is-checking")).toBe(false);
+
+    on("customer_audio")({ pcm: new ArrayBuffer(480) });
+    expect(call.classList.contains("is-customer-speaking")).toBe(true);
+    sources.at(-1)!.onended!();
+    expect(call.classList.contains("is-customer-speaking")).toBe(false);
+
+    on("turn_closed")({ type: "turn_closed", turn_id: "t2", side: "rep" });
+    on("status")({ type: "status", state: "ended", reason: "user" });
+    expect(call.classList.contains("is-rep-live")).toBe(false);
+    expect(call.classList.contains("is-checking")).toBe(false);
+  } finally {
+    view.dispose?.();
+  }
+});

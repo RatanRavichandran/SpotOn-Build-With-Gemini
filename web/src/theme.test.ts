@@ -322,3 +322,36 @@ describe("sprite, plates and diagram", () => {
     expect(plate("pine")).toContain("#1967D2");
   });
 });
+
+describe("motion", () => {
+  /** The stylesheet with every prefers-reduced-motion: no-preference block cut out. */
+  const outsideMotionBlocks = (css: string) => {
+    let out = css;
+    for (;;) {
+      const at = out.indexOf("@media (prefers-reduced-motion: no-preference) {");
+      if (at < 0) return out;
+      const open = out.indexOf("{", at);
+      let depth = 0, end = open;
+      for (let i = open; i < out.length; i++) {
+        if (out[i] === "{") depth++;
+        else if (out[i] === "}" && --depth === 0) { end = i; break; }
+      }
+      out = out.slice(0, at) + out.slice(end + 1);
+    }
+  };
+
+  it("runs every animation and transition only when the visitor has not asked for reduced motion", () => {
+    for (const css of [hearthly, styles]) {
+      const rest = outsideMotionBlocks(css).replace(/\/\*[\s\S]*?\*\//g, "");
+      expect(rest).not.toMatch(/(^|[{;\s])(animation|transition)(-[a-z-]+)?\s*:/);
+    }
+  });
+
+  it("has the checking shimmer, the breathing ring and the note entrance", () => {
+    const motion = styles.slice(styles.indexOf("@media (prefers-reduced-motion: no-preference) {"));
+    expect(motion).toMatch(/\.is-checking \.notes-head/);
+    expect(motion).toMatch(/\.is-customer-speaking/);
+    expect(motion).toMatch(/\.is-rep-live/);
+    expect(motion).toMatch(/\.note \{[^}]*animation:\s*note-in 200ms/);
+  });
+});

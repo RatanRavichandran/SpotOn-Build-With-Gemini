@@ -37,6 +37,9 @@ export function noteTitle(n: Note): string {
   return n.check.result === "WRONG" ? `Wrong ${kind}` : `${verdict}: ${kind}`;
 }
 
+/** How long the "checking" shimmer may run when a turn produces no note (most correct turns do not). */
+const CHECKING_MAX_MS = 6000;
+
 const PRIVACY =
   "Spot On transcribes your speech for live checks and keeps the transcript for the post-call summary. Spot On does not store audio or include your statement text in analytics.";
 const HEADPHONES =
@@ -175,13 +178,23 @@ export function renderCall({ root, query }: RouteContext): View {
       scriptPanel,
       el("div", { class: "cols" },
         el("section", { class: "col" }, el("h2", {}, "Transcript"), transcript),
-        el("section", { class: "col" }, el("h2", {}, "Notes"), notesCol)),
+        el("section", { class: "col" }, el("h2", { class: "notes-head" }, "Notes"), notesCol)),
       askPanel,
       el("footer", { class: "call-foot" }, el("span", { class: "foot-left" }, holdBtn, mode === "talk" ? skipBtn : null, managerLink), endBtn),
       alertPanel.element,
       startOverlay,
       setupOverlay),
   );
+
+  // ---- motion state on the call root (the CSS only animates it when reduced motion is off) ----
+  const callMain = root.querySelector<HTMLElement>("main.call")!;
+  let checkingTimer = 0;
+  /** A rep turn is being checked: on from the turn closing until a note arrives, or a few seconds when none does. */
+  const setChecking = (on: boolean) => {
+    window.clearTimeout(checkingTimer);
+    callMain.classList.toggle("is-checking", on);
+    if (on) checkingTimer = window.setTimeout(() => callMain.classList.remove("is-checking"), CHECKING_MAX_MS);
+  };
 
   // ---- state ----
   const rows = new Map<string, Row>();
@@ -340,8 +353,12 @@ export function renderCall({ root, query }: RouteContext): View {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(ctx.destination);
-    source.onended = () => customerSources.delete(source);
+    source.onended = () => {
+      customerSources.delete(source);
+      callMain.classList.toggle("is-customer-speaking", customerSources.size > 0);
+    };
     customerSources.add(source);
+    callMain.classList.add("is-customer-speaking");
     const start = Math.max(ctx.currentTime, customerNextAt);
     source.start(start);
     customerNextAt = start + buffer.duration;
@@ -352,6 +369,7 @@ export function renderCall({ root, query }: RouteContext): View {
     }
     customerSources.clear();
     customerNextAt = 0;
+    callMain.classList.remove("is-customer-speaking");
   }
   const onCustomer = (ev: Extract<ServerEvent, { type: "customer" }>) => {
     if (ev.state === "interrupted") stopCustomer();
@@ -489,11 +507,13 @@ export function renderCall({ root, query }: RouteContext): View {
         }
         if (ev.side === "rep") {
           lastClosedRep = ev.turn_id;
+          if (!ended) setChecking(true);
           dispatch({ type: "rep_turn_closed" });
         }
         break;
       }
       case "note":
+        setChecking(false);
         notesById.set(ev.note.id, ev.note);
         onNote(ev.note);
         break;
@@ -507,6 +527,7 @@ export function renderCall({ root, query }: RouteContext): View {
         break;
       }
       case "alert":
+        setChecking(false);
         notesById.set(ev.note.id, ev.note);
         onNote(ev.note, true);
         alertPanel.add(ev.note, ev.unfixed_s);
@@ -563,6 +584,8 @@ export function renderCall({ root, query }: RouteContext): View {
     releaseAudio();
     liveDot.textContent = "● ENDED";
     liveDot.className = "livedot off";
+    setChecking(false);
+    callMain.classList.remove("is-rep-live", "is-customer-speaking");
     chip.textContent = "Ended";
     chip.className = "chip off";
     endBtn.disabled = true;
@@ -608,6 +631,7 @@ export function renderCall({ root, query }: RouteContext): View {
     }
     liveDot.textContent = "● LIVE";
     liveDot.className = "livedot";
+    callMain.classList.toggle("is-rep-live", interactive); // the rep's microphone is open in talk, document and live calls
     setChip();
   };
 
@@ -961,6 +985,7 @@ export function renderCall({ root, query }: RouteContext): View {
       approvalRequests.abort();
       askListeners.abort();
       window.clearInterval(timer);
+      window.clearTimeout(checkingTimer);
       alertPanel.dispose();
       replay?.stop();
       releaseAudio();

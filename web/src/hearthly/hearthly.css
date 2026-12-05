@@ -238,12 +238,12 @@
 :where(.hy) .hy-eyebrow {display:inline-flex;align-items:center;gap:8px;font-family:var(--md-font-display);font-size:var(--hy-label);font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--hy-muted)}
 :where(.hy) .hy-eyebrow::before {content:'';width:8px;height:8px;border-radius:50%;background:var(--hy-gradient)}
 :where(.hy) .hy-btn {position:relative;isolation:isolate;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:.5em;height:48px;padding:0 24px;border-radius:var(--md-r-full);background:var(--hy-primary);color:var(--hy-on-primary);font-family:var(--md-font-display);font-size:var(--md-label);font-weight:500;letter-spacing:.01em;white-space:nowrap}
-:where(.hy) .hy-btn::before {content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;background:currentColor;opacity:var(--md-state,0);pointer-events:none;transition:opacity .15s linear}
-:where(.hy) .hy-btn__arr {width:.8em;height:.8em;color:currentColor;transition:transform var(--hy-dur-fill) var(--hy-ease)}
+:where(.hy) .hy-btn::before {content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;background:currentColor;opacity:var(--md-state,0);pointer-events:none}
+:where(.hy) .hy-btn__arr {width:.8em;height:.8em;color:currentColor}
 :where(.hy) .hy-btn:hover {--md-state:var(--md-state-hover)}
 :where(.hy) .hy-btn:focus-visible {--md-state:var(--md-state-focus)}
 :where(.hy) .hy-btn:active {--md-state:var(--md-state-press)}
-:where(.hy) .hy-link {background:linear-gradient(var(--hy-marker),var(--hy-marker)) no-repeat 0 88%/0% 46%;transition:background-size var(--hy-dur-fill) var(--hy-ease);padding:0 .08em;font-weight:500}
+:where(.hy) .hy-link {background:linear-gradient(var(--hy-marker),var(--hy-marker)) no-repeat 0 88%/0% 46%;padding:0 .08em;font-weight:500}
 @media (hover:hover) {
 :where(.hy) .hy-btn:hover .hy-btn__arr {transform:translate(2px,-2px)}
 :where(.hy) .hy-link:hover {background-size:100% 46%}
@@ -259,7 +259,7 @@
 :where(.hy) .hy-g-pine {--hy-bgk:radial-gradient(120% 90% at 25% 12%,#4285F4 0%,#1967D2 50%,#0B3A82 100%);--hy-a:#E8F0FE;--hy-b:#041E49;--hy-k:#FBBC04}
 :where(.hy) .hy-g-cream {--hy-bgk:radial-gradient(120% 90% at 30% 15%,#FFFFFF 0%,#F1F3F4 55%,#DADCE0 100%);--hy-a:#FBBC04;--hy-b:var(--hy-ink);--hy-k:#EA4335}
 :where(.hy) .hy-g-night {--hy-bgk:radial-gradient(120% 90% at 70% 0%,#3C4043 0%,#202124 50%,#0D0E10 100%);--hy-a:#FBBC04;--hy-b:#E8EAED;--hy-k:#EA4335}
-:where(.hy) .hy-hdr {position:fixed;inset:0 0 auto;z-index:50;background:color-mix(in oklab,var(--hy-bg) 88%,transparent);backdrop-filter:var(--hy-glass);-webkit-backdrop-filter:var(--hy-glass);transition:transform var(--hy-dur-wash) var(--hy-ease),box-shadow .3s}
+:where(.hy) .hy-hdr {position:fixed;inset:0 0 auto;z-index:50;background:color-mix(in oklab,var(--hy-bg) 88%,transparent);backdrop-filter:var(--hy-glass);-webkit-backdrop-filter:var(--hy-glass)}
 :where(.hy) .hy-hdr__in {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:20px;height:clamp(64px,7vw,90px)}
 :where(.hy) .hy-logo {display:inline-flex;align-items:center;gap:10px;width:max-content;font-size:clamp(18px,1.55vw,21px);font-weight:700;letter-spacing:-.035em}
 :where(.hy) .hy-logo svg {width:28px;height:28px}
@@ -275,10 +275,11 @@
 :where(.hy) .hy-tone-3 {--hy-plate:var(--hy-green-tint);--hy-on:var(--hy-ink)}
 :where(.hy) .hy-tone-4 {--hy-plate:var(--hy-yellow-tint);--hy-on:var(--hy-ink)}
 :where(.hy) .hy-tone-5 {--hy-plate:var(--hy-primary);--hy-on:var(--hy-on-primary)}
-@media (prefers-reduced-motion:reduce) {
-:where(.hy, .hy *),
-:where(.hy, .hy *)::before,
-:where(.hy, .hy *)::after {transition:none!important;animation:none!important}
+/* Motion only when the visitor has not asked for less (theme.test.ts checks nothing animates outside this) */
+@media (prefers-reduced-motion: no-preference) {
+:where(.hy) .hy-btn::before {transition:opacity .15s linear}
+:where(.hy) .hy-btn__arr {transition:transform var(--hy-dur-fill) var(--hy-ease)}
+:where(.hy) .hy-link {transition:background-size var(--hy-dur-fill) var(--hy-ease)}
 }
 :where(.hy) h1,
 :where(.hy) h2,

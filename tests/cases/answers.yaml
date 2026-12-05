@@ -110,7 +110,9 @@
   customer_question: What are the conditions for a warranty claim on the Orelven 14?
   rep_reply: If it doesn't get wet.
   expect: yellow
-  say_this_has: ["invoice", "serial", "manufacturing defect"]
+  # any warranty condition the document states beyond the rep's "wet": what is needed, what is
+  # covered, or another exclusion
+  say_this_has: ["invoice", "serial", "manufacturing defect", "accidental drop", "incompatible charger"]
 
 - id: laptop_unrelated_return_window
   doc: tervelune-laptops

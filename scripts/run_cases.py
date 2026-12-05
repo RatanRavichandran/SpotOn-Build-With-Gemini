@@ -20,6 +20,10 @@ ROOT = Path(__file__).resolve().parent.parent
 CASES = ROOT / "tests" / "cases" / "answers.yaml"
 SAMPLES = ROOT / "data" / "samples"
 STAGE_TIMEOUT_S = 90.0
+RETRIES = 2  # a case whose model call failed (quota, timeout) is run again, and says so
+# log lines that mean a model call gave no answer at all, so the case proved nothing either way
+# (a check that used up both attempts is caught in Tracker.checker by its fallback verdict)
+NO_ANSWER = ("spotter failed", "checker timed out")
 SETTLE_S = 0.3  # let the send loop write the last events
 
 
@@ -110,6 +114,25 @@ def _silent_connect(_side):
     return connect
 
 
+class _NoAnswerLog(logging.Handler):
+    """Counts model calls that gave no answer (quota, timeout). Cases run one at a time by
+    default, so a count taken around one case belongs to that case."""
+
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.count = 0
+        self.lines: list[str] = []
+
+    def emit(self, record):
+        msg = record.getMessage()
+        if any(m in msg for m in NO_ANSWER):
+            self.count += 1
+            self.lines.append(f"    model: {msg[:160]}")
+
+
+NO_ANSWER_LOG = _NoAnswerLog()
+
+
 class Tracker:
     """Wraps the spotter and checker of one call so the runner knows when a reply is settled, and
     keeps what they produced for the report line."""
@@ -149,8 +172,13 @@ class Tracker:
             async def check(self, stmt, ctx):
                 try:
                     r = await inner.check(stmt, ctx)
+                    if r.result == "CANT_TELL" and r.confidence == 0.0 and not r.sources and r.say_this is None:
+                        NO_ANSWER_LOG.count += 1  # agents.checker.agent._cant_tell: no verdict at all
+                        NO_ANSWER_LOG.lines.append("    model: the checker gave no verdict (both attempts failed)")
                     tracker.rows.append(f"    check {r.result} {r.seriousness} conf={r.confidence} "
                                         f"say={r.say_this!r} right={r.right_fact!r}")
+                    for src in r.sources:
+                        tracker.rows.append(f"      quote {src.record}: {src.value[:120]!r}")
                     return r
                 finally:
                     tracker.busy -= 1
@@ -242,12 +270,15 @@ async def main(argv: list[str]) -> int:
     ap.add_argument("--doc", help="only cases on this sample (a PDF name in data/samples)")
     ap.add_argument("--ids", help="only these case ids, comma separated")
     ap.add_argument("--repeat", type=int, default=1, help="run the whole list this many times")
-    ap.add_argument("--jobs", type=int, default=4, help="cases run at once")
+    ap.add_argument("--jobs", type=int, default=1,
+                    help="cases run at once (more than 1 hits model quota and mixes up retries)")
     ap.add_argument("-v", "--verbose", action="store_true", help="show spotter and checker output for every case")
     args = ap.parse_args(argv)
-    logging.basicConfig(level=logging.ERROR)
-    if args.verbose:  # why a check fell back to "can't tell" (rejected quote, timeout)
-        logging.getLogger("agents.checker").setLevel(logging.WARNING)
+    logging.basicConfig(level=logging.CRITICAL)
+    for name in ("agents.checker", "backend.spotter"):  # calls that gave no answer: see NO_ANSWER
+        logging.getLogger(name).setLevel(logging.WARNING)
+        logging.getLogger(name).addHandler(NO_ANSWER_LOG)
+        logging.getLogger(name).propagate = False
 
     cases = load_cases()
     if args.doc:
@@ -263,7 +294,18 @@ async def main(argv: list[str]) -> int:
 
     async def one(case):
         async with slots:
-            return case, await run_case(case, env)
+            notes: list[str] = []
+            for attempt in range(RETRIES + 1):
+                before, mark = NO_ANSWER_LOG.count, len(NO_ANSWER_LOG.lines)
+                ok, got, rows = await run_case(case, env)
+                failed_calls = NO_ANSWER_LOG.count - before
+                # a pass with a failed call proves nothing either (a timed-out check is quiet)
+                if not failed_calls or attempt == RETRIES:
+                    if failed_calls:
+                        ok, got = False, got + f" (model calls failed: {failed_calls})"
+                    return case, (ok, got, notes + rows + NO_ANSWER_LOG.lines[mark:])
+                notes.append(f"  retried: {failed_calls} model call(s) gave no answer (quota or timeout); got {got}")
+                notes.extend(NO_ANSWER_LOG.lines[mark:])
 
     passes: Counter = Counter()
     failed_any = False

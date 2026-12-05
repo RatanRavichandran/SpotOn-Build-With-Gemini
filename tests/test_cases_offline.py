@@ -4,12 +4,12 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.run_cases import judge, load_cases
+from scripts.run_cases import history_turns, judge, load_cases
 
 ROOT = Path(__file__).parent.parent
 CASES = load_cases(ROOT / "tests" / "cases" / "answers.yaml")
 KEYS = {"id", "doc", "lang", "customer_question", "rep_reply", "expect"}
-OPTIONAL = {"say_this_has"}
+OPTIONAL = {"say_this_has", "history"}
 
 
 def test_the_file_is_a_list_of_cases_with_unique_ids():
@@ -33,6 +33,12 @@ def test_every_case_has_the_schema(case):
         assert expect in ("quiet", "red", "yellow")
     if "say_this_has" in case:
         assert expect == "yellow" and case["say_this_has"] and all(isinstance(s, str) for s in case["say_this_has"])
+    if "history" in case:
+        sides = [side for side, _ in history_turns(case)]
+        # alternating, from the customer's opening to the rep's last reply, so the question comes next
+        assert sides and sides == ["customer", "rep"] * (len(sides) // 2)
+        assert all(isinstance(t, dict) and len(t) == 1 for t in case["history"])
+        assert all(isinstance(text, str) and text.strip() for _, text in history_turns(case))
 
 
 def test_every_row_of_the_behaviour_table_has_a_case():
@@ -50,6 +56,11 @@ def test_every_row_of_the_behaviour_table_has_a_case():
     assert any(c["rep_reply"].strip(".").lower() in ("yes", "yep", "no") and c["expect"] == "quiet" for c in CASES)
     assert by_id["laptop_doc_silent_part_price"]["expect"] == "yellow"
     assert sum(c["doc"] == "orvessan-bank-terms" for c in CASES) >= 4
+    # the live call where a compound, chatty yes/no question after earlier turns got no note
+    assert by_id["laptop_compound_fee_nonsense"]["rep_reply"] == "Don't change your mind."
+    assert by_id["laptop_compound_fee_nonsense"]["expect"] == "yellow"
+    assert by_id["laptop_compound_fee_correct"]["expect"] == "quiet"
+    assert any(c["doc"] == "orvessan-bank-terms" and c.get("history") and c["expect"] == "yellow" for c in CASES)
 
 
 def note(color, say="", right=""):

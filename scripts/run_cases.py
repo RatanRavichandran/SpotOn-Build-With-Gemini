@@ -1,8 +1,13 @@
 """Run the written rep-reply cases (tests/cases/answers.yaml) through a real document call, in
 process: the real spotter, checker and decider on a CallSession, a scripted customer that asks one
-question, and the rep's reply fed in as if transcribed. Needs credentials (export .env first).
+question (after the earlier turns a case may give in `history`), and the rep's reply fed in as if
+transcribed. Needs credentials (export .env first).
 
     python scripts/run_cases.py [--doc tervelune-laptops] [--ids a,b] [--repeat 3] [-v]
+
+-v shows, for every case, what the spotter made of each rep turn, the checker's verdict and the
+decider's action. An error in the call's own pipeline (for example the decider raising) fails the
+case and is shown, since it would otherwise look like a quiet reply.
 
 Prints one PASS or FAIL line per case and exits non-zero if any case failed."""
 import argparse
@@ -62,17 +67,27 @@ def judge(case: dict, first: list[dict], later: list[dict]) -> tuple[bool, str]:
 
 
 # ---------------------------------------------------------------------------- live harness
+def history_turns(case: dict) -> list[tuple[str, str]]:
+    """The earlier turns of a case as (side, text), oldest first: customer and rep alternate,
+    starting with the customer and ending with the rep, so the case's question comes next."""
+    return [next(iter(t.items())) for t in case.get("history") or []]
+
+
 class ScriptedCustomer:
-    """Stands in for the AI customer: says one question as a closed turn, then listens."""
+    """Stands in for the AI customer: says its first line as a closed turn, then listens; the
+    runner makes it say each later line with say()."""
 
     def __init__(self, question: str, cb: dict):
         self.question, self.cb = question, cb
         self._stop = asyncio.Event()
 
+    def say(self, text: str) -> None:
+        self.cb["text"](text)
+        self.cb["turn_done"]()
+
     async def run(self) -> None:
         self.cb["event"]({"type": "customer", "state": "ready"})
-        self.cb["text"](self.question)
-        self.cb["turn_done"]()
+        self.say(self.question)
         await self._stop.wait()
 
     async def send(self, pcm: bytes) -> None:
@@ -133,6 +148,24 @@ class _NoAnswerLog(logging.Handler):
 NO_ANSWER_LOG = _NoAnswerLog()
 
 
+class _PipelineErrors(logging.Handler):
+    """Errors the call logs about its own pipeline (a turn, check or decision that raised). Such a
+    reply gets no note, which would look like quiet, so the case fails and the error is shown."""
+
+    def __init__(self):
+        super().__init__(logging.ERROR)
+        self.lines: list[str] = []
+
+    def emit(self, record):
+        msg = record.getMessage()
+        if record.exc_info and record.exc_info[1] is not None:
+            msg += f": {record.exc_info[1]!r}"
+        self.lines.append(f"    error: {msg[:200]}")
+
+
+PIPELINE_ERRORS = _PipelineErrors()
+
+
 class Tracker:
     """Wraps the spotter and checker of one call so the runner knows when a reply is settled, and
     keeps what they produced for the report line."""
@@ -152,6 +185,7 @@ class Tracker:
                     res = await inner.spot(turn, history, customer_id)
                     tracker.busy += len(res.statements)  # each check ends one; counted before they start
                     if turn.side == "rep":
+                        tracker.rows.append(f"  rep: {turn.text}")
                         for s in res.statements:
                             tracker.rows.append(f"    spot {s.type} {s.text!r} {s.details}")
                         if not res.statements:
@@ -198,6 +232,14 @@ async def run_case(case: dict, env: dict) -> tuple[bool, str, list[str]]:
 
     settings, kb, svc = env["settings"], env["kbs"][case["doc"]], env["svc"]
     tracker = Tracker()
+    earlier = history_turns(case)
+    lines = [t for side, t in earlier if side == "customer"] + [case["customer_question"]]
+    customers: list[ScriptedCustomer] = []
+    errors_mark = len(PIPELINE_ERRORS.lines)
+
+    def make_customer(kb_, lang, cb):
+        customers.append(ScriptedCustomer(lines[0], cb))
+        return customers[-1]
     events: list[dict] = []
 
     async def send_json(ev):
@@ -212,30 +254,51 @@ async def run_case(case: dict, env: dict) -> tuple[bool, str, list[str]]:
         checker=tracker.checker(env["checker"]),
         decider_factory=lambda clock: Decider(load_pack(settings.pack), settings, clock),
         live_factory=_silent_connect,
-        customer_factory=lambda kb_, lang, cb: ScriptedCustomer(case["customer_question"], cb),
+        customer_factory=make_customer,
         kb=svc, settings=settings)
     session = CallSession(f"case-{case['id']}", {"type": "start", "mode": "kb", "lang": case["lang"]},
                           send_json, send_bytes, deps, kb=kb)
     runner = asyncio.create_task(session.run())
     try:
-        await _until(lambda: len(session.history) >= 1, "the customer's question")
+        def heard(text: str):
+            return lambda: bool(session.history) and session.history[-1].side == "customer" \
+                and session.history[-1].text == text
+
+        await _until(heard(lines[0]), "the customer's question")
 
         async def reply(text: str) -> list[dict]:
             start, want = len(events), tracker.spotted + 1
             session._on_text("rep", text)
             session._on_turn_complete("rep")
-            tracker.rows.append(f"  rep: {text}")
             await _until(lambda: tracker.spotted >= want and tracker.busy == 0
                          and session._turns.empty() and session._outbox.empty(), "the reply's checks")
             await asyncio.sleep(SETTLE_S)
             return events[start:]
 
+        asked = 1
+        for side, text in earlier[1:]:  # the first earlier line is the customer's opening, said already
+            if side == "rep":
+                await reply(text)  # checked like any reply, but only the case's own reply is judged
+            else:
+                customers[0].say(text)
+                await _until(heard(text), "an earlier customer turn")
+                asked += 1
+        if asked < len(lines):
+            customers[0].say(lines[asked])
+            await _until(heard(lines[asked]), "the customer's question")
+
         first = await reply(case["rep_reply"])
         later = await reply(case["expect"]["green_after"]) if isinstance(case["expect"], dict) else []
         ok, got = judge(case, first, later)
-        return ok, got, tracker.rows
+        for row in session._decider.log_rows:
+            tracker.rows.append(f"    decide {row['check_id']} {row['result']} -> {row['action']}"
+                                + (f" {row['note_color']}" if row["note_color"] else ""))
+        errors = PIPELINE_ERRORS.lines[errors_mark:]
+        if errors:
+            ok, got = False, got + f" (pipeline errors: {len(errors)})"
+        return ok, got, tracker.rows + errors
     except TimeoutError:
-        return False, "timed out", tracker.rows
+        return False, "timed out", tracker.rows + PIPELINE_ERRORS.lines[errors_mark:]
     finally:
         await session.end("user")
         await asyncio.gather(runner, return_exceptions=True)
@@ -279,6 +342,10 @@ async def main(argv: list[str]) -> int:
         logging.getLogger(name).setLevel(logging.WARNING)
         logging.getLogger(name).addHandler(NO_ANSWER_LOG)
         logging.getLogger(name).propagate = False
+    call_log = logging.getLogger("backend.call")  # a turn, check or decision that raised: see PIPELINE_ERRORS
+    call_log.setLevel(logging.ERROR)
+    call_log.addHandler(PIPELINE_ERRORS)
+    call_log.propagate = False
 
     cases = load_cases()
     if args.doc:

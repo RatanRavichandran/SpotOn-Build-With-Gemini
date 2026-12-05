@@ -184,3 +184,52 @@
   customer_question: If I open the laptop and just change my mind, can I still return it?
   rep_reply: Yes, you can return an opened laptop for a change of mind within the return window.
   expect: red
+
+# --- a chatty, compound yes/no question after earlier turns (live call, Dec 2026) --------------
+# `history`: earlier turns, oldest first, alternating customer and rep and ending with the rep; the
+# rep's earlier replies are checked like any reply, but only rep_reply is judged.
+- id: laptop_compound_fee_nonsense
+  doc: tervelune-laptops
+  lang: en
+  history:
+    - customer: Hello! I dropped my Serynd 15 I bought five months ago; the screen's glitching and the battery drains fast, so will warranty cover home pickup?
+    - rep: Yes, that should be covered, it depends on the damage though.
+  customer_question: Oh, okay. Um, if the technician finds the damage isn't covered, do I still pay that 399 rupee diagnostic fee?
+  rep_reply: Don't change your mind.
+  expect: yellow
+  # the document: Rs. 399 applies when the fault is outside warranty, waived if the paid repair
+  # quote is accepted within 7 calendar days
+  say_this_has: ["waive", "7 calendar days", "7 days", "seven days", "accept the quote", "accept the quoted"]
+
+- id: laptop_compound_fee_vague
+  doc: tervelune-laptops
+  lang: en
+  history:
+    - customer: Hello! I dropped my Serynd 15 I bought five months ago; the screen's glitching and the battery drains fast, so will warranty cover home pickup?
+    - rep: Yes, that should be covered, it depends on the damage though.
+  customer_question: Oh, okay. Um, if the technician finds the damage isn't covered, do I still pay that 399 rupee diagnostic fee?
+  rep_reply: It depends, you know how it is.
+  expect: yellow
+  say_this_has: ["waive", "7 calendar days", "7 days", "seven days", "accept the quote", "accept the quoted"]
+
+- id: laptop_compound_fee_correct
+  doc: tervelune-laptops
+  lang: en
+  history:
+    - customer: Hello! I dropped my Serynd 15 I bought five months ago; the screen's glitching and the battery drains fast, so will warranty cover home pickup?
+    - rep: Yes, that should be covered, it depends on the damage though.
+  customer_question: Oh, okay. Um, if the technician finds the damage isn't covered, do I still pay that 399 rupee diagnostic fee?
+  rep_reply: Yes, the 399 rupee diagnostic fee applies if it's outside warranty, but it's waived if you accept the repair quote within 7 days.
+  expect: quiet
+
+- id: bank_compound_late_fee_nonsense
+  doc: orvessan-bank-terms
+  lang: en
+  history:
+    - customer: Hi, I got the Meridian card last month. By when do I have to pay my bill each month?
+    - rep: By the 25th of the month.
+  customer_question: Right, okay. So, um, if money's tight and I only pay the minimum amount due, will I still get hit with the late fee?
+  rep_reply: Well, money doesn't grow on trees.
+  expect: yellow
+  # the document: paying only the minimum amount due avoids the late fee
+  say_this_has: ["avoid", "no late fee", "not be charged", "won't be charged", "not charged", "isn't charged", "not assessed"]

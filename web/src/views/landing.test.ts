@@ -40,3 +40,15 @@ it("walks the talk path: topic, then a go card with the start link", () => {
   expect(go.getAttribute("href")).toContain("mode=talk");
   expect(root.querySelector(".go-blurb")!.textContent).toContain("Nova X");
 });
+
+it("shows the doors as Material cards, without the old folder-tab shapes", () => {
+  const root = document.createElement("div");
+  renderLanding({ root, params: {}, query: new URLSearchParams() });
+  const doors = [...root.querySelectorAll<HTMLAnchorElement>(".door")];
+  expect(doors).toHaveLength(2);
+  for (const d of doors) {
+    expect(d.classList.contains("hy-tab-l") || d.classList.contains("hy-tab-r")).toBe(false);
+    expect([...d.classList].some((c) => /^hy-tone-\d$/.test(c))).toBe(true);
+  }
+  expect(root.querySelector(".start-hero h1 em.hy-s")!.textContent).toBe("speaks up");
+});

@@ -252,8 +252,8 @@ export function renderLanding({ root, query }: RouteContext): void {
     : el("span", { class: "small muted", title: live.message }, "Live meeting capture needs desktop Chrome.");
 
   function chooseStep(): void {
-    const door = (href: string, tone: string, icon: keyof typeof ICON, title: string, em: string, text: string, cta: string, tab: string) =>
-      el("a", { class: `door hy-tone-${tone} ${tab}`, href, "data-link": true },
+    const door = (href: string, tone: string, icon: keyof typeof ICON, title: string, em: string, text: string, cta: string) =>
+      el("a", { class: `door hy-tone-${tone}`, href, "data-link": true },
         artPlate(icon === "spark" ? "sky" : "amber", icon, title),
         el("h2", { class: "door-title" }, title + " ", el("em", { class: "hy-s" }, em)),
         el("p", { class: "muted" }, text),
@@ -262,8 +262,8 @@ export function renderLanding({ root, query }: RouteContext): void {
       stepper(["Choose", "Set up", "Go"], 0),
       el("h2", { class: "step-title" }, "How do you want to ", el("em", { class: "hy-s" }, "see it?")),
       el("div", { class: "doors" },
-        door("/?step=watch", "4", "spark", "Watch a", "recorded call", "Hands-free. Notes appear on their own within seconds, English or Hinglish, with optional store noise.", "Watch", "hy-tab-l"),
-        door("/?step=talk", "2", "orb", "Be the", "rep yourself", "Speak into your microphone. Use the Nova X store or a PDF, and see if Spot On catches a mistake.", "Talk", "hy-tab-r")),
+        door("/?step=watch", "4", "spark", "Watch a", "recorded call", "Hands-free. Notes appear on their own within seconds, English or Hinglish, with optional store noise.", "Watch"),
+        door("/?step=talk", "2", "orb", "Be the", "rep yourself", "Speak into your microphone. Use the Nova X store or a PDF, and see if Spot On catches a mistake.", "Talk")),
       el("p", { class: "quick" }, "In a hurry? ",
         el("a", { class: "hy-link", href: callUrl({ mode: "replay", script: "demo-en", customer: "CUS-001", lang: "en", noise: "off" }), "data-link": true }, "Start the quick demo"), " (one recorded call, no setup)."));
   }

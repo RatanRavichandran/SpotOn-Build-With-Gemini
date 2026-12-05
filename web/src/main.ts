@@ -1,4 +1,4 @@
-import { getTheme, setTheme } from "./theme";
+import { getTheme, setTheme, themeToggle } from "./theme";
 import "./hearthly/hearthly.css";
 import "./styles.css";
 import sprite from "./hearthly/sprite.svg?raw";
@@ -27,7 +27,8 @@ logo.innerHTML = '<svg aria-hidden="true"><use href="#hy-s-logo"/></svg>Spot On'
 const header = el("header", { class: "hy-hdr shell-hdr" }, el("div", { class: "hy-wrap hy-hdr__in" }, logo, nav));
 const footer = el("footer", { class: "shell-foot" }, el("div", { class: "hy-wrap" },
   el("p", {}, "Spot On is a hackathon prototype built with Gemini. All store data, customers and calls are invented."),
-  el("p", { class: "small" }, "The call analyst is also registered in Gemini Enterprise.")));
+  el("p", { class: "small" }, "The call analyst is also registered in Gemini Enterprise."),
+  themeToggle()));
 app.append(header, view, footer);
 const mark = () => {
   document.body.dataset.route = location.pathname === "/" ? "start" : location.pathname.split("/")[1];

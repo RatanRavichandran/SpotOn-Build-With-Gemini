@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import hearthly from "./hearthly/hearthly.css?raw";
 import styles from "./styles.css?raw";
 import html from "../index.html?raw";
-import { getTheme, setTheme } from "./theme";
+import { getTheme, setTheme, themeToggle } from "./theme";
 
 const LEGACY = ["#E8693C", "#F2B544", "#B9D3B0", "#9CC6DC", "#1F4D43", "#F6F2EA", "#14130F"];
 
@@ -159,6 +159,28 @@ describe("theme state", () => {
     expect(getTheme()).toBe("system");
   });
 
+  it("has a footer toggle that cycles system, light and dark", () => {
+    const button = themeToggle();
+    expect(button.dataset.testid).toBe("theme-toggle");
+    expect(button.textContent).toContain("System");
+    button.click();
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(button.textContent).toContain("Light");
+    button.click();
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem("spot-on-theme")).toBe("dark");
+    expect(button.textContent).toContain("Dark");
+    button.click();
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    expect(localStorage.getItem("spot-on-theme")).toBeNull();
+    expect(button.textContent).toContain("System");
+  });
+
+  it("starts the toggle from the stored choice", () => {
+    localStorage.setItem("spot-on-theme", "dark");
+    expect(themeToggle().textContent).toContain("Dark");
+  });
+
   it("ignores a stored value it does not know", () => {
     localStorage.setItem("spot-on-theme", "sepia");
     expect(getTheme()).toBe("system");
@@ -220,5 +242,23 @@ describe("Material 3 foundations", () => {
 
   it("fills the primary button with the primary role", () => {
     expect(styles).toMatch(/\.btn\.primary\s*\{[^}]*background:\s*var\(--hy-primary\)[^}]*color:\s*var\(--hy-on-primary\)/);
+  });
+});
+
+describe("landing in the new language", () => {
+  it("colours the tone containers with the tint tokens, not the old plates", () => {
+    const tones = { 1: "red", 2: "blue", 3: "green", 4: "yellow" };
+    for (const [n, c] of Object.entries(tones)) {
+      expect(hearthly, `tone ${n}`).toMatch(new RegExp(String.raw`\.hy-tone-${n} \{--hy-plate:var\(--hy-${c}-tint\)`));
+    }
+    expect(hearthly).toMatch(/\.hy-tone-5 \{--hy-plate:var\(--hy-primary\);--hy-on:var\(--hy-on-primary\)/);
+  });
+
+  it("paints the hero accent word with the gradient", () => {
+    expect(styles).toMatch(/\.start-hero em\.hy-s \{[^}]*background:\s*var\(--hy-gradient\)[^}]*background-clip:\s*text/);
+  });
+
+  it("styles the footer toggle", () => {
+    expect(styles).toMatch(/\.theme-toggle \{/);
   });
 });

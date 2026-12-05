@@ -24,3 +24,26 @@ export function setTheme(theme: Theme): void {
     // storage blocked: the choice still applies to this page
   }
 }
+
+const ORDER: Theme[] = ["system", "light", "dark"];
+const LABEL: Record<Theme, string> = { system: "System", light: "Light", dark: "Dark" };
+
+/** The footer button: each press moves system → light → dark → system. */
+export function themeToggle(): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "theme-toggle";
+  button.dataset.testid = "theme-toggle";
+  let theme = getTheme();
+  const draw = () => {
+    button.textContent = `Theme: ${LABEL[theme]}`;
+    button.setAttribute("aria-label", `Colour theme: ${LABEL[theme]}. Press to change.`);
+  };
+  button.addEventListener("click", () => {
+    theme = ORDER[(ORDER.indexOf(theme) + 1) % ORDER.length];
+    setTheme(theme);
+    draw();
+  });
+  draw();
+  return button;
+}

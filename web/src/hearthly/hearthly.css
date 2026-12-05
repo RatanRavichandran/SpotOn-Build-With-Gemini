@@ -227,8 +227,8 @@
 :where(.hy) .hy-sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.hy) .hy-h2 {font-family:var(--md-font-display);font-size:var(--hy-h2);line-height:1.15;letter-spacing:0;font-weight:500}
 :where(.hy) .hy-lead {font-size:var(--hy-lead);line-height:1.55;color:var(--hy-muted);max-width:34em}
-:where(.hy) .hy-eyebrow {display:inline-flex;align-items:center;gap:8px;font-size:var(--hy-label);font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--hy-muted)}
-:where(.hy) .hy-eyebrow::before {content:'';width:7px;height:7px;border-radius:50%;background:var(--hy-ember);box-shadow:0 0 0 4px color-mix(in oklab,var(--hy-ember) 22%,transparent)}
+:where(.hy) .hy-eyebrow {display:inline-flex;align-items:center;gap:8px;font-family:var(--md-font-display);font-size:var(--hy-label);font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--hy-muted)}
+:where(.hy) .hy-eyebrow::before {content:'';width:8px;height:8px;border-radius:50%;background:var(--hy-gradient)}
 :where(.hy) .hy-sec-head {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px clamp(24px,5vw,80px);align-items:end;margin-bottom:clamp(40px,5vw,72px)}
 :where(.hy) .hy-sec-head__side {display:grid;gap:22px;justify-items:start}
 @media (max-width:760px) {
@@ -383,12 +383,13 @@
 }
 :where(.hy) .hy-coll {padding:var(--hy-sec) 0 calc(var(--hy-sec)*.7)}
 :where(.hy) .hy-folders {--hy-tab-h:clamp(42px,3.7vw,54px);--hy-fr:clamp(16px,2vw,28px);--hy-tr:14px;display:grid;gap:clamp(40px,6vw,90px)}
-:where(.hy) .hy-folder {position:sticky;top:calc(clamp(14px,2vw,28px) + var(--hy-i,0)*var(--hy-tab-h));--hy-plate:var(--hy-ember);--hy-on:var(--hy-ink)}
-:where(.hy) .hy-tone-1 {--hy-plate:var(--hy-ember)}
-:where(.hy) .hy-tone-2 {--hy-plate:var(--hy-sky)}
-:where(.hy) .hy-tone-3 {--hy-plate:var(--hy-sage)}
-:where(.hy) .hy-tone-4 {--hy-plate:var(--hy-amber)}
-:where(.hy) .hy-tone-5 {--hy-plate:var(--hy-pine);--hy-on:var(--hy-bg)}
+:where(.hy) .hy-folder {position:sticky;top:calc(clamp(14px,2vw,28px) + var(--hy-i,0)*var(--hy-tab-h));--hy-plate:var(--hy-red-tint);--hy-on:var(--hy-ink)}
+/* Tone containers (Material tonal surfaces): red, blue, green, yellow tints with ink, and a filled deep blue */
+:where(.hy) .hy-tone-1 {--hy-plate:var(--hy-red-tint);--hy-on:var(--hy-ink)}
+:where(.hy) .hy-tone-2 {--hy-plate:var(--hy-blue-tint);--hy-on:var(--hy-ink)}
+:where(.hy) .hy-tone-3 {--hy-plate:var(--hy-green-tint);--hy-on:var(--hy-ink)}
+:where(.hy) .hy-tone-4 {--hy-plate:var(--hy-yellow-tint);--hy-on:var(--hy-ink)}
+:where(.hy) .hy-tone-5 {--hy-plate:var(--hy-primary);--hy-on:var(--hy-on-primary)}
 :where(.hy) .hy-folder__in {transform-origin:50% 0}
 :where(.hy) .hy-folder__tab {position:relative;left:calc(var(--hy-fr) + var(--hy-tr) + var(--hy-p,0)*(100% - 2*var(--hy-fr) - 2*var(--hy-tr)));transform:translateX(calc(var(--hy-p,0)*-100%));display:flex;align-items:center;width:max-content;height:var(--hy-tab-h);padding:0 1.5em;border-radius:var(--hy-tr) var(--hy-tr) 0 0;background:var(--hy-plate);color:var(--hy-on);font-size:clamp(15px,1.2vw,18px);font-weight:600;letter-spacing:-.01em;white-space:nowrap}
 :where(.hy) .hy-folder__tab::before,
@@ -427,12 +428,6 @@
 :where(.hy) .hy-plate__cap {position:absolute;left:0;right:0;bottom:0;z-index:1;padding:14px clamp(12px,1.3vw,18px) 16px;background:var(--hy-plate);color:var(--hy-on)}
 :where(.hy) .hy-plate__name {font-size:clamp(22px,2.1vw,32px);line-height:1;letter-spacing:-.035em;font-weight:700}
 :where(.hy) .hy-plate__count {margin-top:6px;font-size:var(--hy-micro);font-weight:500}
-:where(.hy) .hy-plate.hy-tone-1,
-:where(.hy) .hy-plate.hy-tone-2,
-:where(.hy) .hy-plate.hy-tone-3,
-:where(.hy) .hy-plate.hy-tone-4,
-:where(.hy) .hy-plate.hy-tone-5 {--hy-on:var(--hy-ink)}
-:where(.hy) .hy-plate.hy-tone-5 {--hy-on:var(--hy-bg)}
 @media (max-width:760px) {
 :where(.hy) .hy-plates {display:grid;grid-template-columns:1fr 1fr}
 :where(.hy) .hy-plate {margin-top:0}

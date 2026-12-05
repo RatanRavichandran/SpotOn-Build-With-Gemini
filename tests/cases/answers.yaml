@@ -10,6 +10,7 @@
 #   green_after: <reply>   a red note after rep_reply, then this later rep reply turns it green
 # Optional: say_this_has, a list of strings; one of them must appear in a yellow note's say_this
 # (compared without case, commas or spaces), so the line the rep reads aloud carries the real answer.
+# Optional: red_notes, with expect red: at least this many red notes after rep_reply.
 #
 # Facts are from data/samples/tervelune-laptops.pdf and data/samples/orvessan-bank-terms.pdf.
 # The row "repeated identical vague reply gives one note" is the decider's dedupe, covered by
@@ -234,3 +235,33 @@
   # the document: paying only the minimum amount due avoids the late fee
   say_this_has: ["avoid", "no late fee", "not be charged", "won't be charged", "not charged", "isn't charged",
                  "not assessed", "not apply", "doesn't apply", "won't apply"]
+
+# --- dedupe and the quoted form (review of the compound-question fix) ---------------------------
+# a wrong price on one model, then a wrong price on another: the second must not be deduped away
+# by the first (both PRICE, both topic "price"); Orelven 15 is Rs. 64,990, Serynd 16 Rs. 1,04,990
+- id: laptop_two_products_wrong_prices
+  doc: tervelune-laptops
+  lang: en
+  history:
+    - customer: What's the price of the Orelven 15?
+    - rep: That one is 59,990 rupees.
+  customer_question: And how much is the Serynd 16?
+  rep_reply: That's 89,990 rupees.
+  expect: red
+
+# the same in one reply: two wrong prices, two products, both topic "price": two red notes
+- id: laptop_two_products_wrong_prices_one_reply
+  doc: tervelune-laptops
+  lang: en
+  customer_question: What do the Orelven 15 and the Serynd 16 cost?
+  rep_reply: The Orelven 15 is 59,990 rupees and the Serynd 16 is 89,990 rupees.
+  expect: red
+  red_notes: 2
+
+# a short, correct value the spotter may write in the quoted non-answer form: stays quiet
+- id: laptop_quoted_correct_value
+  doc: tervelune-laptops
+  lang: en
+  customer_question: How long is the hardware warranty on the Serynd 15?
+  rep_reply: 24 months, that's it.
+  expect: quiet

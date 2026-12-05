@@ -9,7 +9,7 @@ from scripts.run_cases import history_turns, judge, load_cases
 ROOT = Path(__file__).parent.parent
 CASES = load_cases(ROOT / "tests" / "cases" / "answers.yaml")
 KEYS = {"id", "doc", "lang", "customer_question", "rep_reply", "expect"}
-OPTIONAL = {"say_this_has", "history"}
+OPTIONAL = {"say_this_has", "history", "red_notes"}
 
 
 def test_the_file_is_a_list_of_cases_with_unique_ids():
@@ -33,6 +33,8 @@ def test_every_case_has_the_schema(case):
         assert expect in ("quiet", "red", "yellow")
     if "say_this_has" in case:
         assert expect == "yellow" and case["say_this_has"] and all(isinstance(s, str) for s in case["say_this_has"])
+    if "red_notes" in case:
+        assert expect == "red" and isinstance(case["red_notes"], int) and case["red_notes"] >= 2
     if "history" in case:
         sides = [side for side, _ in history_turns(case)]
         # alternating, from the customer's opening to the rep's last reply, so the question comes next
@@ -86,6 +88,22 @@ FIXED = {"type": "note_update", "note_id": "s-0001", "status": "fixed"}
 ])
 def test_judge(expect, first, later, ok):
     assert judge({"expect": expect}, first, later)[0] is ok
+
+
+def test_judge_counts_red_notes_when_a_case_names_how_many():
+    case = {"expect": "red", "red_notes": 2}
+    assert judge(case, [note("red"), note("red")], [])[0]
+    assert not judge(case, [note("red")], [])[0]  # the second product's note was dropped
+    assert not judge(case, [note("red"), note("yellow")], [])[0]
+
+
+def test_the_review_cases_are_there():
+    by_id = {c["id"]: c for c in CASES}
+    # two products with a wrong price each: both must give a note (the dedupe key keeps them apart)
+    assert by_id["laptop_two_products_wrong_prices_one_reply"]["red_notes"] == 2
+    assert by_id["laptop_two_products_wrong_prices"]["history"]
+    # a correct concrete value that the spotter may write in the quoted form stays quiet
+    assert by_id["laptop_quoted_correct_value"]["expect"] == "quiet"
 
 
 def test_judge_wants_the_real_answer_in_a_yellow_note():

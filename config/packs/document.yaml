@@ -71,25 +71,25 @@ statement_types:
   PRICE:
     seriousness: HIGH
     checked_against: [kb]
-    key_fields: [topic]
+    key_fields: [product_id, topic]
     example: "The annual premium is 9,990 rupees."
   POLICY:
     seriousness: HIGH
     checked_against: [kb]
-    key_fields: [topic]
+    key_fields: [product_id, topic]
     example: "You can cancel within 15 days and get a full refund."
   AVAILABILITY:
     seriousness: MEDIUM
     checked_against: [kb]
-    key_fields: [topic]
+    key_fields: [product_id, topic]
     example: "That benefit is only available on the top two plans."
   SPEC:
     seriousness: MEDIUM
     checked_against: [kb]
-    key_fields: [topic]
+    key_fields: [product_id, topic]
     example: "The room rent cap is 4,000 rupees a day."
   OTHER_FACT:
     seriousness: LOW
     checked_against: [kb]
-    key_fields: [topic]
+    key_fields: [product_id, topic]
     example: "Support is open Monday to Saturday."

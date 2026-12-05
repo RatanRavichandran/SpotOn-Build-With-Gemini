@@ -860,6 +860,6 @@ def test_a_document_calls_decider_uses_the_documents_statement_types():
 
     session = CallSession("c-doc", {"type": "start", "mode": "kb", "lang": "en"}, nothing, nothing, deps, kb=Doc())
     assert session._decider.kb is True
-    assert session._decider.pack.statement_types["POLICY"].key_fields == ["topic"]
+    assert session._decider.pack.statement_types["POLICY"].key_fields == ["product_id", "topic"]
     store = CallSession("c-store", START, nothing, nothing, deps)
     assert store._decider.pack is PACK

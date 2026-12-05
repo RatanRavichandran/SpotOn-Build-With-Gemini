@@ -255,3 +255,21 @@ def test_document_pack_dedupes_by_topic_not_by_type(clock):
     clock.t = 30.0
     assert d.on_result(_doc_policy("diagnostic fee"), 30.0) == []  # the same topic again is still deduped
     assert d.log_rows[-1]["action"] == "deduped"
+
+
+def _doc_price(product, topic="price"):
+    return chk(type_="PRICE", result="WRONG", details={"product_id": product, "topic": topic},
+               right_fact="The price is different (page 2)")
+
+
+def test_document_pack_keeps_wrong_prices_on_two_products_apart(clock):
+    # review: with key_fields [topic] alone a wrong price on a second model with topic "price"
+    # was deduped away; each product keeps its own note
+    d = Decider(load_pack("document"), settings, clock)
+    d.kb = True
+    assert [e["type"] for e in d.on_result(_doc_price("Serynd 15"), 0.0)] == ["note"]
+    assert [e["type"] for e in d.on_result(_doc_price("Serynd 16"), 0.0)] == ["note"]
+    assert d.on_result(_doc_price("Serynd 16"), 0.0) == []  # the same product and topic again is deduped
+    # a claim with no topic still keeps products apart
+    assert [e["type"] for e in d.on_result(_doc_price("Neralith 14", topic=None), 0.0)] == ["note"]
+    assert [e["type"] for e in d.on_result(_doc_price("Orelven 14", topic=None), 0.0)] == ["note"]

@@ -54,8 +54,8 @@ def judge(case: dict, first: list[dict], later: list[dict]) -> tuple[bool, str]:
         return ok, f"{got} then {'green' if ids & fixed else 'not fixed'}"
     if expect == "quiet":
         return not notes, got
-    if expect == "red":
-        return "red" in colors, got
+    if expect == "red":  # red_notes: this many red notes at least (one claim each, none deduped away)
+        return colors.count("red") >= case.get("red_notes", 1), got
     # yellow: at least one yellow, never red, and the real answer in it when the case names one
     ok = "yellow" in colors and "red" not in colors
     wants = case.get("say_this_has")

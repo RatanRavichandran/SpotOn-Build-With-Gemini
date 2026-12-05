@@ -25,8 +25,19 @@ NUMERIC_KEYS = frozenset({"storage", "price", "amount", "months", "count",
 # what the customer asked (see config/packs/document.yaml).
 BOOL_KEYS = frozenset({"non_answer"})
 # The written form of a non-answer: `The <thing asked about> is: "<rep's words>"`. A statement in
-# that form is a non-answer even when the model forgot the flag (live: it then came back CORRECT).
-NON_ANSWER_FORM = re.compile(r"\b(is|are):\s*[\"“].*[\"”]\s*\.?\s*$", re.S)
+# that form whose flag the model left out is a non-answer (live: it then came back CORRECT), unless
+# the quoted words give a concrete value: a number or a yes or no is an answer, quoted or not.
+NON_ANSWER_FORM = re.compile(r"\b(?:is|are):\s*[\"“](?P<words>.*)[\"”]\s*\.?\s*$", re.S)
+CONCRETE_VALUE = re.compile(
+    r"\d|\b(?:yes|yeah|yep|yup|no|nope|nah|haan|han|ji|nahi|nahin|free|zero|none|one|two|three|four|"
+    r"five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|"
+    r"hundred|thousand|lakh|crore)\b", re.I)
+
+
+def looks_like_non_answer(text: str) -> bool:
+    """True for a statement written in the non-answer form whose quoted words give no value."""
+    m = NON_ANSWER_FORM.search(text)
+    return bool(m) and not CONCRETE_VALUE.search(m.group("words"))
 
 
 def _coerce(key: str, value: str):
@@ -148,7 +159,8 @@ class Spotter:
                 continue
             self._n += 1
             details = r.details_dict()
-            if self._non_answers and NON_ANSWER_FORM.search(r.text):
+            # the model's own non_answer (true or false) wins; the form only fills in a missing flag
+            if self._non_answers and "non_answer" not in details and looks_like_non_answer(r.text):
                 details["non_answer"] = True
             out.append(Statement(id=f"s-{self._n:04d}", speaker=turn.side, type=r.type,
                                  text=r.text, details=details, turn_id=turn.id,

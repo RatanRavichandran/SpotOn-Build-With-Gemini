@@ -215,3 +215,21 @@ async def test_a_document_call_names_the_question_the_rep_is_replying_to():
     store = Spotter(FakeClient(replies), load_pack("electronics"), settings, CATALOG_HINT)
     await store.spot(turn(), history, "c-1")
     assert "replying to" not in store.client.aio.models.calls[0]["contents"]  # store prompts unchanged
+
+
+async def test_a_quoted_concrete_value_is_not_forced_to_a_non_answer():
+    # review: `The warranty ... is: "24 months."` is an answer; forcing non_answer made the checker
+    # refuse CORRECT and fall back to a yellow "nothing backs this up" note
+    replies = [{"statements": [
+        {"type": "POLICY", "text": 'The hardware warranty for the Serynd 15 is: "24 months."', "details": []},
+        {"type": "AVAILABILITY", "text": 'The answer to whether a savings account is needed is: "No."', "details": []},
+        {"type": "PRICE", "text": 'The price of the Serynd 16 is: "It\'s high enough."',
+         "details": [{"key": "non_answer", "value": "false"}]},
+        {"type": "PRICE", "text": 'The price of the Orelven 15 is: "It\'s a lot."', "details": []},
+    ], "needs_more_context": False}]
+    doc = Spotter(FakeClient(replies), load_pack("document"), settings)
+    res = await doc.spot(turn(text="24 months."), [], "c-1")
+    assert "non_answer" not in res.statements[0].details
+    assert "non_answer" not in res.statements[1].details
+    assert res.statements[2].details["non_answer"] is False  # the model's own false wins
+    assert res.statements[3].details["non_answer"] is True  # a missing flag on a vague reply is filled in

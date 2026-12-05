@@ -323,8 +323,11 @@ class Checker:
                 "right_fact gives the same numbers as the statement. Compare the statement with the "
                 "row or sentence you quote once more: if it states the same value the result is "
                 "CORRECT; if something else differs, say in right_fact what the document says instead")
-        if merged.result in ("PARTLY_RIGHT", "WRONG", "AGAINST_RULES"):
-            stray = misread_numbers(merged.right_fact, stmt.text, merged.sources, facts["passages"])
+        if feedback is None and merged.result in ("PARTLY_RIGHT", "WRONG", "AGAINST_RULES"):
+            # asked once only: a second reply is kept, so this check never turns a verdict into
+            # CANT_TELL on its own
+            stray = misread_numbers(merged.right_fact, stmt.text, merged.sources, facts["passages"],
+                                    stmt.details)
             if stray:
                 raise ValueError(
                     f"right_fact gives {', '.join(stray)}, which is not in any text you quoted but is "

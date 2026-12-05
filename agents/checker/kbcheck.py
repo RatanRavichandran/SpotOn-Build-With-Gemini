@@ -50,24 +50,33 @@ def _numbers(text: str) -> set[str]:
     return {re.sub(r"[.,](?=\d{2,3}\b)", "", n).rstrip(".,") for n in _NUMBER.findall(text or "")}
 
 
-def misread_numbers(right_fact: str | None, statement: str, sources, passages: list[dict]) -> list[str]:
+_NAMED = re.compile(r"\b(?!Rs\b)[A-Z][A-Za-z]+[ -](\d+)\b")  # "Serynd 16", "Orelven 14": a name, not a value
+_ZERO_WORDS = re.compile(r"\b(no|none|nil|free|waived|not charged|without charge)\b", re.I)
+
+
+def misread_numbers(right_fact: str | None, statement: str, sources, passages: list[dict],
+                    details: dict | None = None) -> list[str]:
     """Numbers right_fact gives that none of the quoted sources holds but another part of the
     passages does: the value came from a different row, column or sentence than the one quoted
     (live: the quote was the row `TC-S15 | 24 months | 12 months | ...` and right_fact said 18
-    months, the row above it). Page references and numbers the statement itself says (a model
-    name such as "Serynd 15", the customer's own amount) are not checked; a number found nowhere
-    in the passages (a fee worked out from a rate) is not checked either."""
+    months, the row above it). Not checked: page references, numbers the statement itself says or
+    its details hold (a model name such as "Serynd 15", the customer's own amount), a number that
+    is part of a name ("Serynd 16"), 0 when a quote says no, none or free, and a number found
+    nowhere in the passages (a fee worked out from a rate)."""
     if not right_fact:
         return []
-    quoted: set[str] = set()
-    for s in sources:
-        quoted |= _numbers(s.value if hasattr(s, "value") else str(s.get("value", "")))
+    quoted_text = " ".join(s.value if hasattr(s, "value") else str(s.get("value", "")) for s in sources)
+    quoted = _numbers(quoted_text)
+    if _ZERO_WORDS.search(quoted_text):
+        quoted.add("0")
     in_passages: set[str] = set()
     for p in passages:
         in_passages |= _numbers(p.get("text", ""))
-    claimed = _numbers(_PAGE_REF.sub(" ", right_fact)) - _numbers(statement)
+    own = _numbers(statement) | _numbers(" ".join(str(v) for v in (details or {}).values()))
+    rest = _PAGE_REF.sub(" ", right_fact)
+    names = set(_NAMED.findall(rest))
+    claimed = _numbers(rest) - own - names
     return sorted(n for n in claimed if n not in quoted and n in in_passages)
-
 
 
 def restates_the_claim(right_fact: str | None, statement: str) -> bool:
@@ -93,6 +102,8 @@ def adds_nothing(right_fact: str | None, statement: str) -> bool:
     if not restates_the_claim(right_fact, statement):
         return False
     rest = re.sub(r"\([^)]*\)", " ", _PAGE_REF.sub(" ", right_fact or ""))
+    if _NUMBER.findall(rest) != _NUMBER.findall(statement):
+        return False  # the same numbers in another order: two values swapped is a real correction
     said = set(_norm(statement).split())
     return not [w for w in _norm(rest).split() if w not in said and w not in _FILLER]
 

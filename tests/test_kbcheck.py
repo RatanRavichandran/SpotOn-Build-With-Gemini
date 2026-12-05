@@ -311,3 +311,48 @@ def test_a_wrong_that_corrects_nothing_is_not_kept(monkeypatch):
     monkeypatch.setattr(checker, "_hedged", fake)
     res = run(checker.check(stmt("The cancellation fee is Rs. 250"), CallContext(None, None, "en", kb=kb, pack=pack)))
     assert len(calls) == 2 and res.result == "CANT_TELL" and res.confidence == 0.0
+
+
+# re-review probes: numbers that belong in right_fact are not misreads
+RETURNS = [{"text": "Columns: Model code | Request window\nTC-S15 / TC-S16 | 14 calendar days\n"
+                    "Serynd 16 TC-S16 | 1,04,990\nThere is no cancellation fee. A fee of Rs. 0 applies to Aster."}]
+
+
+def test_misread_numbers_skips_product_numbers_from_details_and_names():
+    from agents.checker.kbcheck import misread_numbers
+    quote = [{"value": "TC-S15 / TC-S16 | 14 calendar days"}]
+    said = "The return window is a month."
+    assert misread_numbers("The Serynd 16 return window is 14 calendar days (page 5).", said, quote,
+                           RETURNS, {"product_id": "Serynd 16"}) == []
+    assert misread_numbers("The Serynd 16 return window is 14 calendar days (page 5).", said, quote, RETURNS) == []
+
+
+def test_misread_numbers_takes_no_or_free_in_the_quote_as_zero():
+    from agents.checker.kbcheck import misread_numbers
+    quote = [{"value": "There is no cancellation fee."}]
+    said = 'The cancellation fee is: "quite high"'
+    assert misread_numbers("The cancellation fee is Rs. 0 (page 3).", said, quote, RETURNS) == []
+
+
+def test_a_misread_number_is_asked_about_once_and_a_repeat_reply_is_kept(monkeypatch):
+    # a two-part answer quoted from one sentence: right_fact's other number (Rs. 7,490, page 1) is
+    # not in the quote; asking again is fine, but the repeat reply must stand, not become CANT_TELL
+    kb, pack, checker = setup()
+    calls = []
+
+    async def fake(msg, config):
+        calls.append(msg)
+        return reply("PARTLY_RIGHT", "The refund is the premium less a fixed Rs. 250 fee",
+                     right_fact="The fee is Rs. 250 and the Sprout premium is Rs. 7,490 (page 2)")
+
+    monkeypatch.setattr(checker, "_hedged", fake)
+    res = run(checker.check(stmt('The cancellation fee is: "a lot"'), CallContext(None, None, "en", kb=kb, pack=pack)))
+    assert len(calls) == 2 and "7490" in calls[1]
+    assert res.result == "PARTLY_RIGHT" and res.confidence == 0.9
+
+
+def test_adds_nothing_keeps_a_correction_that_swaps_two_values():
+    from agents.checker.kbcheck import adds_nothing
+    said = "The Serynd 15 hardware warranty is 12 months and the battery warranty is 24 months."
+    assert not adds_nothing("The Serynd 15 hardware warranty is 24 months and the battery warranty is 12 months.", said)
+    assert adds_nothing("The Serynd 15 hardware warranty is 12 months and the battery warranty is 24 months.", said)

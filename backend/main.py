@@ -249,6 +249,7 @@ def create_app(settings=default_settings,
             raise HTTPException(429, "Busy answering other questions. Try again shortly.",
                                 headers={"Retry-After": "10"})
         async with qa_slots:
+            started = asyncio.get_running_loop().time()
             service = await _project_qa()
             try:
                 async with asyncio.timeout(PROJECT_QA_TIMEOUT_S):
@@ -259,7 +260,8 @@ def create_app(settings=default_settings,
             except Exception as error:
                 log.warning("project Q&A failed (%s)", type(error).__name__)
                 raise HTTPException(503, "Project answers are unavailable right now.") from None
-        log.info("project Q&A answered (%d citations)", len(result["citations"]))
+        log.info("project Q&A answered in %.1f s (%d citations)",
+                 asyncio.get_running_loop().time() - started, len(result["citations"]))
         return result
 
     def _kb_service():

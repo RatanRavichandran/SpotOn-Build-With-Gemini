@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     # Ask about the project (backend/project_qa.py): answers from backend/project_index.json only.
     project_qa_model: str = "gemini-3.8-flash"
     project_qa_location: str = "global"
+    project_qa_thinking_budget: int = 0  # unbounded thinking took 10-20 s a question
+    # No reply from project_qa_model by project_qa_hedge_s: the fallback is asked too, first valid reply wins.
+    project_qa_fallback_model: str = "gemini-3.5-flash-lite"
+    project_qa_hedge_s: float = 7.0
     project_qa_per_ip_hour: int = 30
     project_repo_url: str = "https://github.com/RatanRavichandran/SpotOn-Build-With-Gemini/blob/main/"
 

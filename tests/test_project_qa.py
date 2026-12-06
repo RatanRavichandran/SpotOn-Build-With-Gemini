@@ -84,6 +84,28 @@ def test_a_file_name_finds_that_file():
     assert hits[0]["path"] == "web/src/main.ts"
 
 
+def test_code_outranks_tests_and_design_docs_unless_tests_are_asked_about():
+    text = "def alert_timer():\n    # a serious mistake not fixed in alert_s seconds alerts the manager"
+    index = {**INDEX, "chunks": [
+        {"path": p, "start": 1, "end": 2, "text": text, "vector": [1.0, 0.0, 0.0]}
+        for p in ["tests/test_call.py", "docs/superpowers/specs/design.md", "backend/call.py"]]}
+    service = qa(embedder=ConstantEmbedder(), index=index)
+    assert asyncio.run(service.retrieve("when is the manager alerted?"))[0]["path"] == "backend/call.py"
+    assert asyncio.run(service.retrieve("which tests cover the manager alert?"))[0]["path"] == "tests/test_call.py"
+
+
+def test_the_best_hits_bring_their_neighbouring_chunks():
+    lines = [f"line_{i} = {i}" for i in range(1, 121)]
+    chunks = [{"path": "backend/big.py", "start": s, "end": e, "text": "\n".join(lines[s - 1:e]),
+               "vector": [0.0, 1.0, 0.0]} for s, e in [(1, 50), (41, 90), (81, 120)]]
+    chunks[1]["vector"] = [1.0, 0.0, 0.0]
+    index = {**INDEX, "chunks": chunks + [{"path": f"backend/o{i}.py", "start": 1, "end": 1, "text": "x",
+                                            "vector": [0.9, 0.1, 0.0]} for i in range(5)]}
+    service = ProjectQA(index, ConstantEmbedder(), FakeAnswerer(), repo_url=REPO, top_k=2)
+    starts = {c["start"] for c in asyncio.run(service.retrieve("anything")) if c["path"] == "backend/big.py"}
+    assert starts == {1, 41, 81}
+
+
 def test_prompt_carries_numbered_excerpts_as_data_and_the_rules():
     answerer = FakeAnswerer()
     ask(qa(answerer), "How does dedupe work?")
@@ -113,6 +135,13 @@ def test_citations_are_clamped_to_retrieved_lines_and_deduplicated():
     result = ask(qa(answerer), "How does dedupe work?")
     assert [(c["start"], c["end"]) for c in result["citations"]] == [(50, 55)]
     assert result["answer"] == "See [1] and again [1]."
+
+
+def test_a_bare_range_after_a_path_cites_the_same_file():
+    answerer = FakeAnswerer(answer="Two places [backend/decide.py:50-51, 54-55] and [L53].")
+    result = ask(qa(answerer), "How does dedupe work?")
+    assert [(c["start"], c["end"]) for c in result["citations"]] == [(50, 51), (54, 55)]
+    assert result["answer"] == "Two places [1][2] and [L53]."
 
 
 def test_brackets_that_are_not_citations_are_left_alone():
@@ -155,6 +184,34 @@ def test_follow_ups_use_the_last_question_for_retrieval_and_cap_history():
 def test_a_malformed_model_reply_is_an_error():
     with pytest.raises(ProjectQAError):
         ask(qa(FakeAnswerer(status="maybe")), "dedupe?")
+
+
+class SlowThenFastModels:
+    """The first request stalls (or fails); later ones answer at once."""
+
+    def __init__(self, first="stall"):
+        self.first, self.calls, self.models = first, 0, []
+
+    async def generate_content(self, *, model, contents, config):
+        self.calls += 1
+        self.models.append(model)
+        if self.calls == 1:
+            if self.first == "fail":
+                raise RuntimeError("429")
+            await asyncio.sleep(5)
+        return type("R", (), {"text": '{"status": "answered", "answer": "ok"}'})()
+
+
+@pytest.mark.parametrize("first", ["stall", "fail"])
+def test_answerer_asks_the_fallback_model_when_the_first_request_stalls_or_fails(first):
+    from backend.project_qa import GenaiAnswerer
+
+    models = SlowThenFastModels(first)
+    s = settings.model_copy(update={"project_qa_hedge_s": 0.05, "project_qa_model": "main",
+                                    "project_qa_fallback_model": "fallback"})
+    answerer = GenaiAnswerer(models, s)
+    reply = asyncio.run(asyncio.wait_for(answerer("sys", "prompt"), 1))
+    assert reply == {"status": "answered", "answer": "ok"} and models.models == ["main", "fallback"]
 
 
 # --- endpoint ---------------------------------------------------------------------------------

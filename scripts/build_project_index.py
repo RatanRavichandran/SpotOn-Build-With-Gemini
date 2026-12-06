@@ -26,6 +26,8 @@ INCLUDE_DIRS = ("backend", "agents", "config", "scripts", "deploy", "tests", "we
 INCLUDE_FILES = ("README.md", "Dockerfile", "requirements.txt", "web/package.json", "docs/kb-deploy-notes.md")
 SPEC_DIR = "docs/superpowers/specs"
 TEXT_EXT = {".py", ".ts", ".js", ".css", ".md", ".sh", ".yaml", ".yml", ".json", ".toml", ".txt", ".html"}
+# The Q&A feature's own tests are full of invented claims and fake answers about the project.
+SKIP_FILES = {"tests/test_project_qa.py", "tests/test_project_index.py", "web/src/views/project-ask.test.ts"}
 SKIP_DIRS = {"__pycache__", "node_modules", ".venv", ".git", ".superpowers", "dist", ".pytest_cache"}
 MAX_BYTES = 60 * 1024
 
@@ -41,7 +43,7 @@ _DEF = re.compile(r"^(\s*(async\s+def|def|class)\s|(export\s+)?(async\s+)?(funct
 
 def _wanted(rel: str, path: Path) -> bool:
     name = path.name
-    if name.startswith(".env") or rel == INDEX_PATH.as_posix():
+    if name.startswith(".env") or rel == INDEX_PATH.as_posix() or rel in SKIP_FILES:
         return False
     if path.suffix.lower() not in TEXT_EXT and name != "Dockerfile":
         return False

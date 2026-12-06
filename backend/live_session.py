@@ -14,7 +14,11 @@ from google.genai import types
 
 log = logging.getLogger(__name__)
 
-SYSTEM_INSTRUCTION = "You are a silent transcriber. Never respond."
+# The Live model flushes input transcription when it takes a turn, and a model told
+# "never respond" sometimes takes none, so short replies were held back or merged
+# into the next line. Asking for a one-word reply gives every line its own turn; the
+# audio reply is dropped on purpose (see the server_content handler below).
+SYSTEM_INSTRUCTION = "You only listen. After each thing the user says, reply with the single word: ok."
 MIME = "audio/pcm;rate=16000"
 BACKOFF_S = (0.2, 0.5, 1.0)  # then 1 s per further attempt
 BYTES_PER_S = 16000 * 2  # 16 kHz, 16-bit mono

@@ -32,6 +32,11 @@ export function actionUrl(callId: string, kind: string): string {
   return `${httpBase}/api/actions/${encodeURIComponent(callId)}/${encodeURIComponent(kind)}`;
 }
 
+/** POST a question about Spot On's own code (answers cite repository lines). */
+export function projectAskUrl(): string {
+  return `${backendBase().replace(/^ws/, "http")}/api/project-ask`;
+}
+
 /** The manager socket: receives only alert, note_update and summary; may send only mark_seen. */
 export function managerUrl(callId: string): string {
   return `${backendBase()}/ws/manager/${encodeURIComponent(callId)}`;

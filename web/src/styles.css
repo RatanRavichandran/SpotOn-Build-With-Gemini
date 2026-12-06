@@ -156,24 +156,31 @@ ol.questions { margin: 6px 0 0 20px; }
 /* ask */
 .ask-page { max-width: 880px; }
 .ask-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 22px; }
-.ask-chat, .ask-evidence { background: var(--surface); border-radius: var(--hy-r-panel); padding: clamp(16px, 4vw, 28px); box-shadow: inset 0 0 0 1px var(--hy-line); }
-.ask-chat h2, .ask-evidence h2 { font-size: var(--md-title); font-weight: 500; letter-spacing: 0; }
+.ask-chat { background: var(--surface); border-radius: var(--hy-r-panel); padding: clamp(16px, 4vw, 28px); box-shadow: inset 0 0 0 1px var(--hy-line); }
+.ask-chat h2 { font-size: var(--md-title); font-weight: 500; letter-spacing: 0; }
 .ask-suggestions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 24px; }
 .ask-suggestion { text-align: left; justify-content: flex-start; border-radius: var(--md-r-md); background: var(--hy-blue-tint); color: var(--hy-ink); box-shadow: none; }
 .ask-messages { display: grid; gap: 12px; }
 .ask-message { max-width: 100%; border-radius: 18px; padding: 12px 16px; overflow-wrap: anywhere; line-height: 1.55; }
 .ask-user { justify-self: end; background: var(--rep-bg); color: var(--rep-fg); border-bottom-right-radius: 6px; }
 .ask-assistant { background: var(--hy-soft); color: var(--hy-ink); min-width: 0; border-bottom-left-radius: 6px; }
-.ask-answer { margin: 0; white-space: pre-wrap; }
-.ask-query { margin-top: 8px; font-size: 0.9rem; }
-.ask-query summary { cursor: pointer; width: fit-content; }
-.ask-query pre { max-width: 100%; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ask-status:not(:empty) { margin: 12px 0; }
+.ask-answer p { margin: 0 0 8px; }
+.ask-answer ul { margin: 0 0 8px; padding-left: 20px; }
+.ask-answer li + li { margin-top: 4px; }
+.ask-answer > :last-child { margin-bottom: 0; }
+.ask-answer code, .pqa-cite { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; overflow-wrap: anywhere; }
+.ask-answer code { background: var(--hy-bg); color: var(--hy-ink); padding: 1px 5px; border-radius: 4px; }
+.pqa-ref { color: var(--hy-blue-text); font-weight: 500; text-decoration: none; padding: 0 2px; }
+.pqa-ref:hover, .pqa-cite:hover { text-decoration: underline; }
+.pqa-cites { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 12px 0 0; }
+.pqa-cites li { max-width: 100%; }
+.pqa-cite { display: inline-block; max-width: 100%; text-decoration: none; background: var(--hy-blue-tint); color: var(--hy-ink); }
+.pqa-loading { justify-self: start; margin: 0; background: var(--hy-soft); color: var(--muted); font-style: italic; }
+.pqa-status:not(:empty) { margin: 12px 0; }
+.pqa-error { display: block; background: var(--red-bg); color: var(--red); border-radius: var(--md-r-md); padding: 10px 14px; }
 .ask-form { display: grid; gap: 6px; }
 .ask-compose { display: flex; align-items: end; gap: 8px; }
 .ask-compose textarea { flex: 1; min-width: 0; resize: vertical; border: 0; box-shadow: inset 0 0 0 var(--hy-stroke) var(--hy-outline); border-radius: var(--md-r-xs); padding: 10px 16px; font: inherit; color: var(--text); background: var(--hy-bg); }
-.ask-evidence { margin-top: 20px; }
-.ask-evidence img { display: block; width: 100%; margin-top: 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--hy-line); }
 @media (max-width: 540px) { .ask-suggestions { grid-template-columns: 1fr; } }
 
 /* call view */

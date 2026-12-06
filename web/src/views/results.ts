@@ -117,7 +117,7 @@ export function architectureDiagram(): SVGElement {
   marker.append(svg("path", { d: "M0,0 L8,4 L0,8 z", style: "fill:var(--hy-muted,#5F6368)" }));
   defs.append(marker);
 
-  box(10, 150, 170, 100, "Browser (Vercel)", ["Replay or Talk as the rep", "Rep screen, manager panel", "Results page"], "accent");
+  box(10, 150, 170, 100, "Browser (Vercel)", ["Replay or Talk as the rep", "Rep screen, manager panel", "Results, Ask about the project"], "accent");
   box(250, 20, 250, 215, "Cloud Run (FastAPI, Mumbai)", ["Turn grouper (700 ms silence)", "Spotter (flash-lite, JSON)", "Checker (ADK agent, 6 tools + search)", "Decide (plain code, 20 s timers)", "Ask mode (private audio to the rep)", "Logger"], "accent");
   box(250, 270, 250, 110, "Agent Engine", ["after_call agent: summary + drafts", "call_analyst agent: BigQuery (read-only)"]);
   box(570, 20, 180, 60, "Gemini Live", ["2 sessions: rep, customer"]);

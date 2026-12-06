@@ -27,7 +27,7 @@ it("opens on a choice of two doors and a quick demo link", () => {
   const root = document.createElement("div");
   renderLanding({ root, params: {}, query: new URLSearchParams() });
   const doors = [...root.querySelectorAll<HTMLAnchorElement>(".door")].map((a) => a.getAttribute("href"));
-  expect(doors).toEqual(["/?step=watch", "/?step=talk"]);
+  expect(doors).toEqual(["/?step=talk", "/?step=watch"]);
   const quick = [...root.querySelectorAll<HTMLAnchorElement>(".quick a")].map((a) => a.getAttribute("href")!);
   expect(quick[0]).toContain("script=demo-en");
 });

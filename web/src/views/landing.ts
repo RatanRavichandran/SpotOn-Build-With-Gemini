@@ -263,8 +263,8 @@ export function renderLanding({ root, query }: RouteContext): void {
       stepper(["Choose", "Set up", "Go"], 0),
       el("h2", { class: "step-title" }, "How do you want to ", el("em", { class: "hy-s" }, "see it?")),
       el("div", { class: "doors" },
-        door("/?step=watch", "4", "spark", "Watch a", "recorded call", "Hands-free. Notes appear on their own within seconds, English or Hinglish, with optional store noise.", "Watch"),
-        door("/?step=talk", "2", "orb", "Be the", "rep yourself", "Speak into your microphone. Use the Nova X store or a PDF, and see if Spot On catches a mistake.", "Talk")),
+        door("/?step=talk", "2", "orb", "Be the", "rep yourself", "Speak into your microphone. Use the Nova X store or a PDF, and see if Spot On catches a mistake.", "Talk"),
+        door("/?step=watch", "4", "spark", "Watch a", "recorded call", "Hands-free. Notes appear on their own within seconds, English or Hinglish, with optional store noise.", "Watch")),
       el("p", { class: "quick" }, "In a hurry? ",
         el("a", { class: "hy-link", href: callUrl({ mode: "replay", script: "demo-en", customer: "CUS-001", lang: "en", noise: "off" }), "data-link": true }, "Start the quick demo"), " (one recorded call, no setup)."));
   }

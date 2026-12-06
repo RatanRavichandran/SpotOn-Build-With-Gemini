@@ -13,8 +13,8 @@ A wrong quote costs real money. If a rep quotes the Nova X 5G at 39,999 rupees a
 
 ## How to use it (judges)
 
-1. Open the live app and pick **Replay a scripted call** (English or Hinglish). Optionally set **Store-floor noise** first (off, busy, very busy). Watch notes appear on the planted mistakes and stay quiet on correct statements.
-2. Or pick **Talk as the rep**, allow the microphone, and read the lines shown (or say anything). Hold the button or Space to ask a private question.
+1. Open the live app and pick **Be the rep yourself**, allow the microphone, and read the lines shown (or say anything). Hold the button or Space to ask a private question.
+2. Or pick **Watch a recorded call** (English or Hinglish). Optionally set **Store-floor noise** first (off, busy, very busy). Watch notes appear on the planted mistakes and stay quiet on correct statements.
 3. Afterwards open **Ask about the project** (questions about how Spot On is built, answered from its code with links to the lines) and **Results** (measured numbers).
 
 Each visitor gets 20 calls per hour on the live deployment, and at most 8 calls run at once. If a limit is hit, the page says so and points to the recorded demo video.

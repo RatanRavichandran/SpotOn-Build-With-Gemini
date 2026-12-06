@@ -12,7 +12,7 @@
 #                   kb-staging). Test it, then send traffic with `gcloud run services update-traffic spot-on-api
 #                   --to-latest`. For a browser test from `npm run dev`, pass http://localhost:5173 as ALLOWED_ORIGIN.
 #   CHECK_LOCATION  optional checker Vertex location override (default: global).
-#   AFTER_CALL_AGENT_ID and ANALYST_AGENT_ID accept full Agent Engine resource names.
+#   AFTER_CALL_AGENT_ID accepts a full Agent Engine resource name.
 set -euo pipefail
 
 PROJECT_ID="${1:-$(gcloud config get-value project 2>/dev/null || true)}"
@@ -49,7 +49,7 @@ gcloud run deploy spot-on-api \
   --session-affinity \
   --allow-unauthenticated \
   ${TRAFFIC_FLAGS[@]+"${TRAFFIC_FLAGS[@]}"} \
-  --set-env-vars "ALLOWED_ORIGIN=${ALLOWED_ORIGIN},GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_LOCATION=${LOCATION},CHECK_LOCATION=${CHECK_LOCATION},GOOGLE_GENAI_USE_VERTEXAI=true,VAIS_DATASTORE_ID=${VAIS_DATASTORE_ID:-},AFTER_CALL_AGENT_ID=${AFTER_CALL_AGENT_ID:-},ANALYST_AGENT_ID=${ANALYST_AGENT_ID:-}${LIMIT_VARS}" \
+  --set-env-vars "ALLOWED_ORIGIN=${ALLOWED_ORIGIN},GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_LOCATION=${LOCATION},CHECK_LOCATION=${CHECK_LOCATION},GOOGLE_GENAI_USE_VERTEXAI=true,VAIS_DATASTORE_ID=${VAIS_DATASTORE_ID:-},AFTER_CALL_AGENT_ID=${AFTER_CALL_AGENT_ID:-}${LIMIT_VARS}" \
   --set-secrets "GEMINI_API_KEY=gemini-api-key:latest${TEST_TOKEN_SECRET:+,SPOT_ON_TEST_TOKEN=${TEST_TOKEN_SECRET}:latest}${JUDGE_TOKEN_SECRET:+,JUDGE_TOKEN=${JUDGE_TOKEN_SECRET}:latest}"
 
 if [ "${NO_TRAFFIC:-}" = "1" ]; then

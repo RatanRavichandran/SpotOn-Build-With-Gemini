@@ -13,13 +13,10 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field, UUID4, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from backend.actions import approve_action
 from backend.after_call_client import AFTER_CALL_TIMEOUT_S, DRAFT_BODY_LIMIT, AfterCallClient
-from backend.analyst_client import (
-    REQUEST_WINDOW_S, AnalystAnswer, AnalystBusy, AnalystClient, AnalystRequestBudget, AnalystSessionLimit,
-)
 from backend.limits import ConcurrencyGate, RateLimiter, client_ip
 from backend.call import CallDeps, CallSession, ManagerHub
 from backend.kb import KBError, qa_list
@@ -29,17 +26,9 @@ from config.settings import settings as default_settings
 log = logging.getLogger(__name__)
 
 POLICY_VIOLATION = 1008
-ANALYST_BODY_LIMIT = 8192
-ANALYST_BODY_TIMEOUT_S = 3.0
 KB_BODY_TIMEOUT_S = 25.0
 KB_INGEST_SLOTS = 3
 KB_WINDOW_S = 24 * 3600.0
-
-
-class AnalystQuestion(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    session_id: UUID4
-    message: str = Field(min_length=1, max_length=1000)
 
 
 class Approval(BaseModel):
@@ -151,8 +140,7 @@ async def _pump(ws: WebSocket, session: CallSession) -> None:
 
 
 def create_app(settings=default_settings,
-               deps_factory: Callable[[ManagerHub], CallDeps] | None = None, *,
-               analyst: AnalystClient | None = None) -> FastAPI:
+               deps_factory: Callable[[ManagerHub], CallDeps] | None = None) -> FastAPI:
     built: list[CallDeps] = []
 
     @asynccontextmanager
@@ -177,9 +165,6 @@ def create_app(settings=default_settings,
     factory = deps_factory or (lambda h: build_deps(settings, h))
     kb_limiter = RateLimiter(settings.kb_uploads_per_ip_day, window_s=KB_WINDOW_S)
     kb_slots = asyncio.Semaphore(KB_INGEST_SLOTS)
-    analyst_budget = AnalystRequestBudget()
-    if analyst is None and settings.analyst_agent_id:
-        analyst = AnalystClient(settings)
 
     def get_deps() -> CallDeps:
         if not built:
@@ -195,42 +180,6 @@ def create_app(settings=default_settings,
     @app.get("/healthz")
     async def health():
         return {"ok": True}
-
-    @app.post("/api/analyst", response_model=AnalystAnswer, response_model_exclude_none=True)
-    async def ask_analyst(request: Request):
-        if request.headers.get("origin") not in origins:
-            raise HTTPException(403, "Origin is not allowed")
-        peer = request.client.host if request.client is not None else None
-        if not analyst_budget.admit(peer):
-            raise HTTPException(429, "The analyst is busy. Try again shortly.",
-                                headers={"Retry-After": str(REQUEST_WINDOW_S)})
-        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
-            raise HTTPException(415, "Send an application/json request")
-        body = bytearray()
-        try:
-            async with asyncio.timeout(ANALYST_BODY_TIMEOUT_S):
-                async for chunk in request.stream():
-                    if len(body) + len(chunk) > ANALYST_BODY_LIMIT:
-                        raise HTTPException(413, "Analyst request is too large")
-                    body.extend(chunk)
-            question = AnalystQuestion.model_validate_json(body)
-        except TimeoutError:
-            raise HTTPException(408, "Analyst request timed out") from None
-        except ValidationError:
-            raise HTTPException(422, "A valid conversation ID and question are required") from None
-        if analyst is None:
-            raise HTTPException(503, "Call analytics is unavailable")
-        try:
-            return await analyst.ask(str(question.session_id), question.message)
-        except AnalystBusy:
-            raise HTTPException(429, "The analyst is busy. Try again shortly.") from None
-        except AnalystSessionLimit:
-            raise HTTPException(409, "Start a new chat to continue.") from None
-        except TimeoutError:
-            raise HTTPException(504, "The analyst took too long to answer.") from None
-        except Exception as error:
-            log.warning("call analyst unavailable (%s)", type(error).__name__)
-            raise HTTPException(503, "Call analytics is unavailable") from None
 
     def _kb_service():
         try:

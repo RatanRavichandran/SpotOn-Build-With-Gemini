@@ -54,7 +54,6 @@ class Settings(BaseSettings):
     test_harness_token: str = Field("", validation_alias=AliasChoices("SPOT_ON_TEST_TOKEN", "test_harness_token"))
     after_call_agent_id: str = ""
     after_call_firestore_project: str = ""
-    analyst_agent_id: str = ""
     analyst_bq_project: str = ""
 
 

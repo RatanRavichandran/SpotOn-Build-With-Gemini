@@ -15,7 +15,7 @@ A wrong quote costs real money. If a rep quotes the Nova X 5G at 39,999 rupees a
 
 1. Open the live app and pick **Replay a scripted call** (English or Hinglish). Optionally set **Store-floor noise** first (off, busy, very busy). Watch notes appear on the planted mistakes and stay quiet on correct statements.
 2. Or pick **Talk as the rep**, allow the microphone, and read the lines shown (or say anything). Hold the button or Space to ask a private question.
-3. Afterwards open **Ask about all calls** (questions to the call analyst) and **Results** (measured numbers).
+3. Afterwards open **Results** (measured numbers).
 
 Each visitor gets 20 calls per hour on the live deployment, and at most 8 calls run at once. If a limit is hit, the page says so and points to the recorded demo video.
 
@@ -41,7 +41,7 @@ Browser (Vercel, Vite + TypeScript)
 
 ## Gemini Enterprise
 
-The call-analyst agent runs on Agent Engine and is registered as "Spot On Call Analyst" in a Gemini Enterprise app in the same project. Judges cannot sign in to that app, so the public **Ask about all calls** page sends questions to the same agent through the backend. It may only run `SELECT` on the `calls` and `statements` tables and never returns raw transcript text from talk or live calls.
+The call-analyst agent runs on Agent Engine and is registered as "Spot On Call Analyst" in a Gemini Enterprise app in the same project. Judges cannot sign in to that app; the screenshot below shows it there. It may only run `SELECT` on the `calls` and `statements` tables and never returns raw transcript text from talk or live calls.
 
 The after-call agent is deliberately not registered in Gemini Enterprise: it only works inside a call's own session (it checks the call id against session state), so in a general chat it could only answer "record unavailable". The live call path runs on Cloud Run because a streaming phone call cannot go through a chat app; Gemini Enterprise is the managers' and analysts' workspace for the call data.
 

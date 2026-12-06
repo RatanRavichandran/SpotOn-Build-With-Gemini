@@ -6,7 +6,6 @@ import { el } from "./dom";
 import { captureJudgeToken } from "./judge";
 import { startRouter } from "./router";
 import { renderCall } from "./views/call";
-import { renderAsk } from "./views/ask";
 import { renderLanding } from "./views/landing";
 import { renderManager } from "./views/manager";
 import { placeholder } from "./views/placeholder";
@@ -21,7 +20,7 @@ document.body.insertAdjacentHTML("afterbegin", sprite);
 const app = document.getElementById("app")!;
 const view = el("div", { class: "view" });
 const link = (href: string, label: string) => el("a", { class: "hy-link", href, "data-link": true }, label);
-const nav = el("nav", { class: "hy-nav", "aria-label": "Main" }, link("/", "Start"), link("/ask", "Ask the analyst"), link("/results", "Results"));
+const nav = el("nav", { class: "hy-nav", "aria-label": "Main" }, link("/", "Start"), link("/results", "Results"));
 const logo = el("a", { class: "hy-logo", href: "/", "data-link": true });
 logo.innerHTML = '<svg aria-hidden="true"><use href="#hy-s-logo"/></svg>Spot On';
 const header = el("header", { class: "hy-hdr shell-hdr" }, el("div", { class: "hy-wrap hy-hdr__in" }, logo, nav));
@@ -45,7 +44,6 @@ startRouter(
     { pattern: "/call", render: renderCall },
     { pattern: "/manager/:id", render: renderManager },
     { pattern: "/summary/:id", render: (c) => placeholder(c, "After-call summary", "Task 13") },
-    { pattern: "/ask", render: renderAsk },
     { pattern: "/results", render: renderResults },
   ],
   ({ root }) => {

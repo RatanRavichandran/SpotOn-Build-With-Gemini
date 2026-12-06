@@ -47,6 +47,12 @@ class Settings(BaseSettings):
     kb_max_live: int = 200  # uploaded documents kept at once; more are refused
     kb_ttl_hours: int = 24
 
+    # Ask about the project (backend/project_qa.py): answers from backend/project_index.json only.
+    project_qa_model: str = "gemini-3.8-flash"
+    project_qa_location: str = "global"
+    project_qa_per_ip_hour: int = 30
+    project_repo_url: str = "https://github.com/RatanRavichandran/SpotOn-Build-With-Gemini/blob/main/"
+
     allowed_origin: str = ""
     # Shared secret of the test harness (scripts/replay.py --source test). Empty: nobody can set a source.
     # Secret for judge links (?judge=...): skips the per-client rate limit only. Empty = disabled.

@@ -17,6 +17,8 @@ import re
 import sys
 from pathlib import Path
 
+from backend.project_qa import FILE_SECRETS, REDACTED, has_secret, line_has_secret  # noqa: F401 (re-exported)
+
 ROOT = Path(__file__).resolve().parents[1]
 INDEX_PATH = Path("backend") / "project_index.json"
 
@@ -34,27 +36,7 @@ EMBED_GROUP = 24  # texts per embedding request (GenaiEmbedder's own batch size)
 EMBED_CHARS = 36_000  # and characters per request: the model takes at most 20k tokens per request
 ROUND = 5
 
-REDACTED = "[line removed: possible secret]"
 _DEF = re.compile(r"^(\s*(async\s+def|def|class)\s|(export\s+)?(async\s+)?(function|class|interface|const|type)\s|#{1,3}\s|@)")
-_FILE_SECRETS = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\"private_key\"\s*:")
-_LINE_SECRETS = [
-    re.compile(r"AIza[0-9A-Za-z_\-]{35}"),
-    re.compile(r"ya29\.[0-9A-Za-z_\-]{20,}"),
-    re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{30,})"),
-    re.compile(r"\bsk-[A-Za-z0-9_\-]{20,}"),
-    re.compile(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}"),
-    # name = "literal" where the name says key/secret/token/password and the literal looks random
-    re.compile(r"(?i)\w*(api_?key|secret|token|passw(or)?d)\w*[\"']?\s*[:=]\s*[\"']"
-               r"(?=[^\"'\s]*\d)(?=[^\"'\s]*[a-z])[^\"'\s]{20,}[\"']"),
-    # NAME=value at the start of a line (.env / shell style)
-    re.compile(r"^\s*(export\s+)?[A-Z0-9_]*(API_KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*=[^\s\"'$]{16,}"),
-]
-
-
-def has_secret(text: str) -> bool:
-    if _FILE_SECRETS.search(text):
-        return True
-    return any(p.search(line) for line in text.splitlines() for p in _LINE_SECRETS)
 
 
 def _wanted(rel: str, path: Path) -> bool:
@@ -98,12 +80,12 @@ def _read(root: Path, rel: str) -> str:
 def clean_lines(root: Path, rel: str) -> list[str] | None:
     """The file's lines with secret-looking lines replaced (numbering kept), or None to drop it."""
     text = _read(root, rel)
-    if _FILE_SECRETS.search(text):
+    if FILE_SECRETS.search(text):
         return None
     lines = text.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
-    return [REDACTED if any(p.search(line) for p in _LINE_SECRETS) else line for line in lines]
+    return [REDACTED if line_has_secret(line) else line for line in lines]
 
 
 def source_hash(root: Path, files: list[str]) -> str:

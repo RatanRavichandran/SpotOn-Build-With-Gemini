@@ -8,6 +8,7 @@ import hmac
 import json
 import logging
 from collections.abc import Callable
+from typing import Literal
 from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
@@ -21,6 +22,7 @@ from backend.limits import ConcurrencyGate, RateLimiter, client_ip
 from backend.call import CallDeps, CallSession, ManagerHub
 from backend.kb import KBError, qa_list
 from backend.models import DraftKind
+from backend.project_qa import QUESTION_MAX, ProjectQA, build_project_qa
 from config.settings import settings as default_settings
 
 log = logging.getLogger(__name__)
@@ -29,6 +31,23 @@ POLICY_VIOLATION = 1008
 KB_BODY_TIMEOUT_S = 25.0
 KB_INGEST_SLOTS = 3
 KB_WINDOW_S = 24 * 3600.0
+PROJECT_QA_BODY_LIMIT = 24 * 1024
+PROJECT_QA_BODY_TIMEOUT_S = 3.0
+PROJECT_QA_TIMEOUT_S = 25.0
+PROJECT_QA_SLOTS = 4  # questions answered at once per instance; more get "busy"
+PROJECT_QA_PER_INSTANCE_HOUR = 600
+
+
+class HistoryMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=2000)
+
+
+class ProjectQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    question: str = Field(min_length=1, max_length=QUESTION_MAX)
+    history: list[HistoryMessage] = Field(default_factory=list, max_length=8)
 
 
 class Approval(BaseModel):
@@ -140,7 +159,8 @@ async def _pump(ws: WebSocket, session: CallSession) -> None:
 
 
 def create_app(settings=default_settings,
-               deps_factory: Callable[[ManagerHub], CallDeps] | None = None) -> FastAPI:
+               deps_factory: Callable[[ManagerHub], CallDeps] | None = None, *,
+               project_qa: ProjectQA | None = None) -> FastAPI:
     built: list[CallDeps] = []
 
     @asynccontextmanager
@@ -165,6 +185,10 @@ def create_app(settings=default_settings,
     factory = deps_factory or (lambda h: build_deps(settings, h))
     kb_limiter = RateLimiter(settings.kb_uploads_per_ip_day, window_s=KB_WINDOW_S)
     kb_slots = asyncio.Semaphore(KB_INGEST_SLOTS)
+    qa_limiter = RateLimiter(settings.project_qa_per_ip_hour)
+    qa_instance = RateLimiter(PROJECT_QA_PER_INSTANCE_HOUR)
+    qa_slots = asyncio.Semaphore(PROJECT_QA_SLOTS)
+    qa_built: list = [project_qa] if project_qa is not None else []
 
     def get_deps() -> CallDeps:
         if not built:
@@ -180,6 +204,63 @@ def create_app(settings=default_settings,
     @app.get("/healthz")
     async def health():
         return {"ok": True}
+
+    async def _project_qa():
+        if not qa_built:
+            try:
+                qa_built.append(await asyncio.to_thread(build_project_qa, settings))
+            except Exception as error:
+                log.warning("project Q&A unavailable (%s)", type(error).__name__)
+                raise HTTPException(503, "Project answers are unavailable right now.") from None
+        return qa_built[0]
+
+    @app.post("/api/project-ask")
+    async def project_ask(request: Request):
+        """A question about Spot On's own code. Answers cite the repository lines they rest on."""
+        if request.headers.get("origin") not in origins:
+            raise HTTPException(403, "Origin is not allowed")
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+            raise HTTPException(415, "Send an application/json request")
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > PROJECT_QA_BODY_LIMIT:
+            raise HTTPException(413, "The question is too large")
+        ip = client_ip(request.headers.get("x-forwarded-for"),
+                       request.client.host if request.client else None, settings.trusted_proxy_hops)
+        body = bytearray()
+        try:
+            async with asyncio.timeout(PROJECT_QA_BODY_TIMEOUT_S):
+                async for chunk in request.stream():
+                    if len(body) + len(chunk) > PROJECT_QA_BODY_LIMIT:
+                        raise HTTPException(413, "The question is too large")
+                    body.extend(chunk)
+            question = ProjectQuestion.model_validate_json(body)
+        except TimeoutError:
+            raise HTTPException(408, "The request timed out") from None
+        except ValidationError:
+            raise HTTPException(422, f"Ask a question of 1 to {QUESTION_MAX} characters") from None
+        if qa_slots.locked():
+            raise HTTPException(429, "Busy answering other questions. Try again shortly.",
+                                headers={"Retry-After": "10"})
+        if not qa_limiter.allow(ip):
+            minutes = qa_limiter.minutes_until_allowed(ip)
+            raise HTTPException(429, f"You have asked {settings.project_qa_per_ip_hour} questions this hour. "
+                                     f"Try again in {minutes} min.", headers={"Retry-After": str(minutes * 60)})
+        if not qa_instance.allow("*"):
+            raise HTTPException(429, "Busy answering other questions. Try again shortly.",
+                                headers={"Retry-After": "10"})
+        async with qa_slots:
+            service = await _project_qa()
+            try:
+                async with asyncio.timeout(PROJECT_QA_TIMEOUT_S):
+                    result = await service.ask(question.question, [m.model_dump() for m in question.history])
+            except TimeoutError:
+                log.warning("project Q&A timed out (question of %d chars)", len(question.question))
+                raise HTTPException(504, "That took too long. Try asking again.") from None
+            except Exception as error:
+                log.warning("project Q&A failed (%s)", type(error).__name__)
+                raise HTTPException(503, "Project answers are unavailable right now.") from None
+        log.info("project Q&A answered (%d citations)", len(result["citations"]))
+        return result
 
     def _kb_service():
         try:

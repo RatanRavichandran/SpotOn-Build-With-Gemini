@@ -61,6 +61,13 @@ it("renders model text as text, never as HTML", () => {
   expect(node.querySelectorAll("li")).toHaveLength(2);
 });
 
+it("starts a bullet list when the model runs bullets on after a sentence", () => {
+  const node = renderAnswer("Intro [1]. - First point. - Second point with a - b range.", ANSWER.citations);
+  expect([...node.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+    "First point.", "Second point with a - b range."]);
+  expect(node.querySelector("p")?.textContent).toBe("Intro 1.");
+});
+
 it("only links citation markers that exist and only to https GitHub URLs", () => {
   const node = renderAnswer("See [1] and [7].", [{ path: "a.py", start: 1, end: 2, url: "javascript:alert(1)" }]);
   expect(node.querySelector("a")).toBeNull();

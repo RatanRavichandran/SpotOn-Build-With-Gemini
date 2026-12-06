@@ -69,6 +69,8 @@ def test_the_real_repo_includes_the_core_files_and_no_env_file():
         assert rel in files, rel
     assert not any(f.startswith((".env", "docs/HANDOFF", "docs/OVERNIGHT", "docs/e2e")) for f in files)
     assert "backend/project_index.json" not in files
+    # Their fixtures are invented claims and fake answers about the project: never evidence.
+    assert not files & {"tests/test_project_qa.py", "tests/test_project_index.py", "web/src/views/project-ask.test.ts"}
 
 
 @pytest.mark.parametrize("line", [

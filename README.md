@@ -15,7 +15,7 @@ A wrong quote costs real money. If a rep quotes the Nova X 5G at 39,999 rupees a
 
 1. Open the live app and pick **Replay a scripted call** (English or Hinglish). Optionally set **Store-floor noise** first (off, busy, very busy). Watch notes appear on the planted mistakes and stay quiet on correct statements.
 2. Or pick **Talk as the rep**, allow the microphone, and read the lines shown (or say anything). Hold the button or Space to ask a private question.
-3. Afterwards open **Results** (measured numbers).
+3. Afterwards open **Ask about the project** (questions about how Spot On is built, answered from its code with links to the lines) and **Results** (measured numbers).
 
 Each visitor gets 20 calls per hour on the live deployment, and at most 8 calls run at once. If a limit is hit, the page says so and points to the recorded demo video.
 
@@ -48,6 +48,15 @@ The after-call agent is deliberately not registered in Gemini Enterprise: it onl
 The agent answering "Which calls promised no-cost EMI on any card?" inside Gemini Enterprise, over the scripted test calls:
 
 ![Spot On Call Analyst answering inside Gemini Enterprise](docs/media/gemini-enterprise.png)
+
+## Ask about the project
+
+The **Ask about the project** page (`/ask`) answers questions about Spot On's own code and tech stack. Every answer must come from the repository:
+
+- `scripts/build_project_index.py` reads the code and docs (backend, agents, config, scripts, deploy, tests, `web/src`, this README, the Dockerfile, requirements and the design specs), drops any line that looks like a secret (and any file holding a private key; `.env` files are never read), splits the files into chunks of about 50 lines and embeds them with the same embedding model as uploaded documents. The result is committed as `backend/project_index.json`.
+- `POST /api/project-ask` (`backend/project_qa.py`) finds the closest chunks (embedding similarity plus a boost for identifiers and file names in the question) and asks the model (`project_qa_model` in `config/settings.py`) to answer only from those excerpts, citing every claim as `[path:start-end]`. In code, a citation is kept only if it points into lines the model was actually shown; an answer left without a valid citation is replaced by "I could not find that in Spot On's code". Off-topic questions get a one-line refusal. Citations link to the lines on GitHub.
+- Limits: the web app's origin only, questions up to 600 characters with up to 4 earlier turns, 30 questions per visitor per hour, 4 at once per instance, 25 s per answer.
+- Rebuild the index after changing the code (only changed chunks are embedded again): `set -a; . ./.env; set +a; PYTHONPATH=. python scripts/build_project_index.py`. A test fails while the index is stale, and `deploy/cloudrun.sh` rebuilds it before every deploy.
 
 ## Results
 

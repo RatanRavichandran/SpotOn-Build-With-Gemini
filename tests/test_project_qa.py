@@ -144,6 +144,32 @@ def test_a_bare_range_after_a_path_cites_the_same_file():
     assert result["answer"] == "Two places [1][2] and [L53]."
 
 
+def test_citations_wrapped_in_backticks_or_with_a_lines_word_are_understood():
+    answerer = FakeAnswerer(answer="Window [`config/settings.py:13`] and [backend/decide.py, lines 52-55].")
+    result = ask(qa(answerer), "How does dedupe work?")
+    assert [(c["path"], c["start"], c["end"]) for c in result["citations"]] == [
+        ("config/settings.py", 13, 13), ("backend/decide.py", 52, 55)]
+
+
+def test_plural_and_inflected_words_still_match_identifiers():
+    service = qa(embedder=ConstantEmbedder(), index=flat_index())
+    hits = asyncio.run(service.retrieve("Which models are used?"))
+    assert hits[0]["path"] == "config/settings.py"
+
+
+def test_a_space_before_a_file_extension_is_kept():
+    answerer = FakeAnswerer("not_in_code", "Values in the .env file are not in the code [config/settings.py:13] .")
+    assert ask(qa(answerer), "dedupe?")["answer"] == "Values in the .env file are not in the code [1]."
+
+
+def test_follow_ups_also_search_for_identifiers_named_in_the_last_answer():
+    embedder = ConstantEmbedder()
+    history = [{"role": "user", "text": "How is a note decided?"},
+               {"role": "assistant", "text": "It skips repeats within `self.settings.dedupe_s` [1]."}]
+    ask(qa(FakeAnswerer(), embedder, flat_index()), "What is its default?", history)
+    assert "dedupe_s" in embedder.seen[-1]
+
+
 def test_brackets_that_are_not_citations_are_left_alone():
     answerer = FakeAnswerer(answer="It returns list[str] from `on_check` [backend/decide.py:51-52].")
     assert ask(qa(answerer), "dedupe?")["answer"] == "It returns list[str] from `on_check` [1]."

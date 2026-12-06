@@ -76,7 +76,8 @@ function inline(text: string, citations: Citation[]): Node[] {
 export function renderAnswer(text: string, citations: Citation[]): HTMLElement {
   const box = el("div", { class: "ask-answer" });
   let list: HTMLUListElement | null = null;
-  for (const raw of text.split("\n")) {
+  // A bullet run on after a sentence ("... [1]. - Next point") still starts a new list item.
+  for (const raw of text.replace(/([.!?\]])[ \t]+-[ \t]+(?=\S)/g, "$1\n- ").split("\n")) {
     const line = raw.trim();
     if (!line) { list = null; continue; }
     const bullet = line.match(/^[-*•]\s+(.*)$/);

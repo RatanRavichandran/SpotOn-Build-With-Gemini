@@ -441,7 +441,7 @@ it("mixes the store-floor noise into both streams but plays it once", async () =
     expect(clips[1].clip.frames).toHaveLength(10);
     expect(clips[1].clip.frames[0].some((v) => v !== 0)).toBe(true);
     expect(ws.start).toHaveBeenCalledWith(expect.objectContaining({ noise: "busy" }));
-    expect(root.querySelector(".noise-chip")?.textContent).toContain("busy (20 dB)");
+    expect(root.querySelector(".noise-chip")?.textContent).toContain("noisy (20 dB)");
   } finally {
     view.dispose?.();
   }

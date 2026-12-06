@@ -3,7 +3,7 @@ import type { WavClip } from "./sources";
 import { PcmFramer } from "./worklet";
 
 /** Signal-to-noise ratio of each store-floor level, in dB (null: no noise). Same values as scripts/make_noise.py. */
-export const SNR_DB: Record<NoiseLevel, number | null> = { off: null, busy: 20, very_busy: 10 };
+export const SNR_DB: Record<NoiseLevel, number | null> = { off: null, busy: 20 };
 export const NOISE_URL = "/noise/store_floor.wav";
 
 const rms = (x: Float32Array): number => {

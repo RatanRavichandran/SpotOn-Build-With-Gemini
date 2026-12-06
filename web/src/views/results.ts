@@ -20,13 +20,12 @@ export interface Results {
   cost_basis?: string;
   levels: Partial<Record<LevelKey, LevelResult>>;
 }
-export type LevelKey = "off" | "busy" | "very_busy";
+export type LevelKey = "off" | "busy";
 export type StageName = "turn" | "spot" | "check" | "push";
 
 export const LEVELS: Array<{ key: LevelKey; label: string }> = [
-  { key: "off", label: "Clean" },
-  { key: "busy", label: "Busy (20 dB)" },
-  { key: "very_busy", label: "Very busy (10 dB)" },
+  { key: "off", label: "Normal" },
+  { key: "busy", label: "Noisy (20 dB)" },
 ];
 export const STAGES: Array<{ key: StageName; label: string }> = [
   { key: "turn", label: "Turn close" },
@@ -148,7 +147,7 @@ export function renderResults({ root }: RouteContext): View {
   root.append(
     el("main", { class: "page" },
       el("h1", {}, "Results"),
-      el("p", { class: "muted" }, "Each scripted call is replayed through the same WebSocket the browser uses, clean and with store-floor noise (shoppers talking, announcements, music) mixed into both sides."),
+      el("p", { class: "muted" }, "Each scripted call is replayed through the same WebSocket the browser uses, normal and with store-floor noise (shoppers talking, announcements, music) mixed into both sides."),
       body,
       el("section", { class: "card" }, el("h2", {}, "How it fits together"), architectureDiagram(),
         el("p", { class: "small muted" }, "Target architecture: the design this build is deployed to. It is not shown as verified until the deployment has been checked.")),

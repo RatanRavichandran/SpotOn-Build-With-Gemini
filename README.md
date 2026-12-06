@@ -14,7 +14,7 @@ A wrong quote costs real money. If a rep quotes the Nova X 5G at 39,999 rupees a
 ## How to use it (judges)
 
 1. Open the live app and pick **Be the rep yourself**, allow the microphone, and read the lines shown (or say anything). Hold the button or Space to ask a private question.
-2. Or pick **Watch a recorded call** (English or Hinglish). Optionally set **Store-floor noise** first (off, busy, very busy). Watch notes appear on the planted mistakes and stay quiet on correct statements.
+2. Or pick **Watch a recorded call** (English or Hinglish). Optionally set **Store-floor noise** first (normal or noisy). Watch notes appear on the planted mistakes and stay quiet on correct statements.
 3. Afterwards open **Ask about the project** (questions about how Spot On is built, answered from its code with links to the lines) and **Results** (measured numbers).
 
 Each visitor gets 20 calls per hour on the live deployment, and at most 8 calls run at once. If a limit is hit, the page says so and points to the recorded demo video.
@@ -62,22 +62,22 @@ The **Ask about the project** page (`/ask`) answers questions about Spot On's ow
 
 Measured on 12 scripted calls (18 planted mistakes, 6 of them later fixed by the rep), 4 Dec 2026, by replaying each call through the backend's WebSocket (`scripts/replay.py`) and scoring with `scripts/score.py`. Raw numbers: `web/public/results.json`.
 
-| | Clean | Busy (20 dB) | Very busy (10 dB) |
-|---|---|---|---|
-| Mistakes found | 18 / 18 | 11 / 18 | 8 / 18 |
-| Right result | 18 / 18 | 11 / 18 | 8 / 18 |
-| False alarms per call | 0.25 | 0.17 | 0.25 |
-| Latency typical (p50) | 3.0 s | 2.5 s | 2.4 s |
-| Latency slowest 10% (p90) | 4.4 s | 3.7 s | 3.0 s |
-| Fixes noticed | 6 / 6 | 2 / 6 | 2 / 6 |
-| Cost per minute (estimate) | Rs 3.52 | Rs 3.52 | Rs 3.52 |
+| | Normal | Noisy (20 dB) |
+|---|---|---|
+| Mistakes found | 18 / 18 | 11 / 18 |
+| Right result | 18 / 18 | 11 / 18 |
+| False alarms per call | 0.25 | 0.17 |
+| Latency typical (p50) | 3.0 s | 2.5 s |
+| Latency slowest 10% (p90) | 4.4 s | 3.7 s |
+| Fixes noticed | 6 / 6 | 2 / 6 |
+| Cost per minute (estimate) | Rs 3.52 | Rs 3.52 |
 
 How to read this:
 
 - Latency is from the end of the sentence to the note being created on the server. It does not include network time to the browser. The "push" stage rounds to 0 because it is stamped just before sending.
-- The 20 dB and 10 dB levels are signal-to-noise ratios against the RMS of the whole clip including its silences, so the ratio over speech alone is lower than the label says.
-- The noisy levels lose mistakes mainly because the Live transcription turns background chatter into extra speech attributed to the rep, which corrupts the turns the planted mistakes sit in. The latency columns for noisy levels are lower partly because fewer notes are produced, so do not read them as noise making Spot On faster.
-- The target is about 3 s; the clean p50 meets it and p90 does not.
+- The noisy level (20 dB) is a signal-to-noise ratio against the RMS of the whole clip including its silences, so the ratio over speech alone is lower than the label says.
+- The noisy level loses mistakes mainly because the Live transcription turns background chatter into extra speech attributed to the rep, which corrupts the turns the planted mistakes sit in. The latency column for the noisy level is lower partly because fewer notes are produced, so do not read them as noise making Spot On faster.
+- The target is about 3 s; the normal p50 meets it and p90 does not.
 - Cost is an estimate, not a meter: about $0.04 of model cost per call-minute (the deck's figure) at 88 INR per USD. The backend does not count tokens.
 - Notes are matched to script turns by word overlap and timing, and a "false alarm" is a red or yellow note on a turn with no planted mistake. A found mistake counts a red or yellow note; a wrong fact about the customer is yellow by design.
 

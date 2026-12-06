@@ -200,9 +200,8 @@ const LANGS: Array<{ value: Lang; label: string }> = [
   { value: "hi-en", label: "Hinglish" },
 ];
 const NOISE: Array<{ value: NoiseLevel; label: string }> = [
-  { value: "off", label: "Off" },
-  { value: "busy", label: "Busy" },
-  { value: "very_busy", label: "Very busy" },
+  { value: "off", label: "Normal" },
+  { value: "busy", label: "Noisy" },
 ];
 
 export function callUrl(params: Record<string, string>): string {

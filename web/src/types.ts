@@ -2,7 +2,7 @@
 
 export type Side = "rep" | "customer";
 export type Channel = 0 | 1 | 2; // 0 rep, 1 customer, 2 ask
-export type NoiseLevel = "off" | "busy" | "very_busy";
+export type NoiseLevel = "off" | "busy";
 export type Lang = "en" | "hi-en";
 export type Mode = "replay" | "talk" | "live" | "kb";
 

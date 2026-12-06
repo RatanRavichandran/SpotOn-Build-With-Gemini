@@ -7,7 +7,7 @@ const tone = (n: number, amp: number, period: number) =>
   Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * i) / period));
 
 it("uses 20 dB for busy and 10 dB for very busy", () => {
-  expect(SNR_DB).toEqual({ off: null, busy: 20, very_busy: 10 });
+  expect(SNR_DB).toEqual({ off: null, busy: 20 });
 });
 
 it.each([20, 10])("adds noise at %d dB, looping a short bed", (snr) => {

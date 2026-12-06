@@ -14,11 +14,11 @@ const results: Results = {
   levels: { off: level(), busy: level({ mistakes_found: 16, false_alarms_per_call: 0.5 }) },
 };
 
-it("lays out one column per noise level and a dash for a level that was not run", () => {
+it("lays out one column per noise level (normal and noisy)", () => {
   const rows = metricRows(results);
-  expect(rows[0]).toEqual({ label: "Calls run", cells: ["12", "12", "–"] });
-  expect(rows[1].cells).toEqual(["18 / 20", "16 / 20", "–"]);
-  expect(rows.find((r) => r.label === "False alarms per call")!.cells).toEqual(["0.25", "0.5", "–"]);
+  expect(rows[0]).toEqual({ label: "Calls run", cells: ["12", "12"] });
+  expect(rows[1].cells).toEqual(["18 / 20", "16 / 20"]);
+  expect(rows.find((r) => r.label === "False alarms per call")!.cells).toEqual(["0.25", "0.5"]);
   expect(rows.find((r) => r.label.startsWith("Latency, typical"))!.cells[0]).toBe("2.6 s");
   expect(rows.at(-1)!.cells[0]).toBe("₹3.52");
 });

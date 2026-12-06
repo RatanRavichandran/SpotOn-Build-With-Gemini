@@ -84,7 +84,7 @@ export function renderCall({ root, query }: RouteContext): View {
   const mode = (query.get("mode") ?? "replay") as Mode;
   const lang = (query.get("lang") ?? "en") as Lang;
   const noiseParam = query.get("noise") ?? "off";
-  const noise: NoiseLevel = noiseParam === "busy" || noiseParam === "very_busy" ? noiseParam : "off";
+  const noise: NoiseLevel = noiseParam === "busy" ? noiseParam : "off";
   const scriptId = query.get("script");
   const customerId = query.get("customer") ?? "CUS-001";
 
@@ -171,7 +171,7 @@ export function renderCall({ root, query }: RouteContext): View {
 
   root.append(
     el("main", { class: "call" },
-      el("header", { class: "call-head" }, title, mode === "replay" && SNR_DB[noise] ? el("span", { class: "chip warn noise-chip" }, `Store-floor noise: ${noise === "busy" ? "busy" : "very busy"} (${SNR_DB[noise]} dB)`) : null, qaSlot, clock, liveDot, chip),
+      el("header", { class: "call-head" }, title, mode === "replay" && SNR_DB[noise] ? el("span", { class: "chip warn noise-chip" }, `Store-floor noise: noisy (${SNR_DB[noise]} dB)`) : null, qaSlot, clock, liveDot, chip),
       banner,
       summaryStatus,
       hintBar,

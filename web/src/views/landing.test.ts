@@ -14,13 +14,12 @@ it("puts the chosen store-floor noise level into the Play links", async () => {
   expect(noise(root.querySelector(".call-list a"))).toBe("off");
 
   const buttons = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Store-floor noise"] button')];
-  expect(buttons.map((b) => b.disabled)).toEqual([false, false, false]);
-  buttons[2].click();
-  expect(noise(root.querySelector(".call-list a"))).toBe("very_busy");
-  expect(buttons.map((b) => b.classList.contains("on"))).toEqual([false, false, true]);
-  expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "true"]);
+  expect(buttons.map((b) => b.textContent)).toEqual(["Normal", "Noisy"]);
+  expect(buttons.map((b) => b.disabled)).toEqual([false, false]);
   buttons[1].click();
   expect(noise(root.querySelector(".call-list a"))).toBe("busy");
+  expect(buttons.map((b) => b.classList.contains("on"))).toEqual([false, true]);
+  expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
 });
 
 it("opens on a choice of two doors and a quick demo link", () => {

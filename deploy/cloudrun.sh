@@ -38,6 +38,10 @@ if [ "${NO_TRAFFIC:-}" = "1" ]; then
 fi
 cd "$(dirname "$0")/.."
 
+# "Ask about the project" answers from backend/project_index.json; refresh it so it matches this code.
+# Only chunks that changed are re-embedded. Needs Python with requirements.txt and Vertex credentials.
+GOOGLE_CLOUD_PROJECT="$PROJECT_ID" PYTHONPATH=. "${PYTHON:-python}" scripts/build_project_index.py
+
 gcloud run deploy spot-on-api \
   --project "$PROJECT_ID" \
   --source . \
